@@ -1,0 +1,218 @@
+'use strict';
+const $ = (q, r = document) => r.querySelector(q);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PATHS = {
+  back: 'M15 5l-7 7 7 7', next: 'M9 6l6 6-6 6', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', more: 'M12 5.5v.01M12 12v.01M12 18.5v.01', x: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', check: 'M5 12.5l4.5 4.5L19 7.5',
+  folder: 'M3.5 7v11.5h17v-10H12L10 6H3.5z', site: 'M4 20.5V9l8-5 8 5v11.5M9 20.5v-6h6v6M2.5 20.5h19', send: 'M20.5 3.5L10 14M20.5 3.5L14 20.5 10 14 3.5 10z', clock: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 7.5V12l3 2',
+  me: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 20.5c.5-4.5 3.5-6 8-6s7.5 1.5 8 6', cam: 'M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7', pdf: 'M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6M9 16h6', pic: 'M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17'
+};
+const ico = (n, s = 26) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${n === 'more' ? 3 : 1.9}" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="${PATHS[n]}"/></svg>`;
+
+let S, V = { n: 'home' }, who = null, sel = [], siteId = null, sheetOpen = false, onClosed = null, target = null, ready = null, job = 0, stored = true, busy = false;
+const app = $('#app'), sheetEl = $('#sheet');
+const person = () => S.people.find((p) => p.id === who) || S.people[0];
+const find = (id) => { for (const p of S.people) { const d = p.slots.find((x) => x.id === id); if (d) return { p, d }; } return null; };
+const site = (id = siteId) => S.sites.find((x) => x.id === id);
+let tt; const toast = (m) => { const t = $('#toast'); t.textContent = m; t.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { t.className = ''; }, 3200); };
+
+// 바꾼 내용은 저장이 끝난 뒤에만 화면에 반영한다.
+let chain = Promise.resolve();
+const change = (fn, put, del) => (chain = chain.catch(() => {}).then(async () => { const n = structuredClone(S); fn(n); await DB.commit(n, put, del); S = n; }));
+const inn = (s, id) => { for (const p of s.people) { const d = p.slots.find((x) => x.id === id); if (d) return d; } };
+
+const urls = new Map();
+const pic = (id, cls = '') => `<img data-f="${esc(id)}" class="${cls}" alt="" ${urls.has(id) ? `src="${urls.get(id)}"` : ''}>`;
+async function hydrate(root) { for (const i of root.querySelectorAll('img[data-f]:not([src])')) { const id = i.dataset.f; if (!urls.has(id)) { const b = await DB.get('files', id); if (!b) continue; if (!urls.has(id)) urls.set(id, URL.createObjectURL(b)); } i.src = urls.get(id); } }
+
+// ── 화면 ──
+const tabs = (on) => { const t = (k, l, i) => `<button data-a="tab" data-v="${k}" class="${on === k ? 'on' : ''}" ${on === k ? 'aria-current="page"' : ''}>${ico(i, 25)}${l}</button>`; return `<nav class="tabs"><div>${t('home', '서류함', 'folder')}${t('sites', '현장', 'site')}<button class="go" data-a="send" aria-label="서류 보내기">${ico('send', 27)}</button>${t('log', '보낸 기록', 'clock')}${t('me', '설정', 'me')}</div></nav>`; };
+const sub = (t, extra = '') => `<div class="bar sub"><button class="ib" data-a="back" aria-label="뒤로">${ico('back')}</button><h1>${esc(t)}</h1>${extra}</div>`;
+const thumb = (d, pickMode) => {
+  const st = status(d), v = d.versions[0], at = sel.indexOf(d.id);
+  return `<span class="th">${v ? pic(v.thumb, v.wide ? 'wide' : '') : `<span class="none">${pickMode ? '없음' : ico('plus', 24) + '추가하기'}</span>`}${st.t ? `<span class="tag ${st.k}">${st.t}</span>` : ''}${pickMode && v ? `<span class="no">${at >= 0 ? at + 1 : ''}</span>` : ''}</span>`;
+};
+const dues = () => S.people.flatMap((p) => p.slots.map((d) => ({ p, d, st: status(d) }))).filter((x) => ['soon', 'over', 'ask'].includes(x.st.k)).sort((a, b) => (a.st.due || '9') < (b.st.due || '9') ? -1 : 1);
+const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
+
+const views = {
+  home() {
+    const p = person(), n = dues().length;
+    return `<div class="bar"><h1>서류함</h1><button class="tx" data-a="edit">칸 편집</button></div>
+    <div class="faces">${S.people.map((x) => `<button data-a="who" data-id="${x.id}" class="${x.id === p.id ? 'on' : ''}" aria-pressed="${x.id === p.id}"><i>${esc([...x.name].length > 2 && /^\S+$/.test(x.name) ? [...x.name].slice(-2).join('') : [...x.name].slice(0, 2).join(''))}</i><span>${esc(x.name)}</span></button>`).join('')}<button data-a="addPerson"><i>${ico('plus', 24)}</i><span>추가</span></button></div>
+    ${n ? `<button class="note" data-a="dues"><span>확인할 서류가 ${n}개 있어요</span>${ico('next', 20)}</button>` : ''}
+    <div class="grid">${p.slots.map((d) => `<button class="doc" data-a="doc" data-id="${d.id}"><b>${esc(d.name)}</b>${thumb(d)}</button>`).join('')}<button class="doc" data-a="addSlot"><b>새 칸</b><span class="th"><span class="none">${ico('plus', 24)}칸 만들기</span></span></button></div>${tabs('home')}`;
+  },
+  doc() {
+    const f = find(V.id); if (!f) return views.home();
+    const { p, d } = f, v = d.versions[0], st = status(d), cyc = [[0, '안 바뀜'], [3, '3개월'], [6, '6개월'], [-1, '날짜 지정']];
+    return `${sub(d.name, `<button class="ib" data-a="docMenu" aria-label="더보기">${ico('more')}</button>`)}
+    <div class="view" id="view">${v ? '<span class="none">여는 중이에요</span>' : '<span class="none">아직 넣은 서류가 없어요</span>'}</div>
+    <div class="rows"><div class="row"><span>누구 서류</span><strong>${esc(p.name)}</strong></div>
+    <div class="row" style="border:0;min-height:48px"><span>바뀌는 주기</span></div><div class="cyc">${cyc.map(([n, t]) => `<button data-a="cycle" data-n="${n}" class="${d.cycle === n ? 'on' : ''}" aria-pressed="${d.cycle === n}">${t}</button>`).join('')}</div>
+    ${v && d.cycle > 0 ? `<label class="row"><span>검사한 날</span><input type="date" id="d-date" value="${esc(v.date || '')}"></label>` : ''}${v && d.cycle < 0 ? `<label class="row"><span>끝나는 날</span><input type="date" id="d-until" value="${esc(v.until || '')}"></label>` : ''}
+    ${v && d.cycle ? `<div class="row"><span>다음 교체일</span><span class="r">${st.due ? `<strong>${pretty(st.due)}</strong>` : '날짜를 넣어 주세요'}${st.t && st.due ? `<em class="chip ${st.k}" style="font-style:normal">${st.t}</em>` : ''}</span></div>` : ''}
+    ${st.due ? `<a class="row" style="text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(calendar(p, d, st.due))}"><span>폰 달력에 넣기</span>${ico('next', 20)}</a>` : ''}
+    ${d.versions.length > 1 ? `<button class="row" data-a="old"><span>지난 서류</span><span class="r">${d.versions.length - 1}개 ${ico('next', 20)}</span></button>` : ''}</div>
+    <div class="foot"><div>${v ? `<button class="gray" data-a="sendOne">보내기</button>` : ''}<button class="cta" data-a="put">${ico('cam', 24)}${v ? '새 서류로 바꾸기' : '서류 넣기'}</button></div></div>`;
+  },
+  send() {
+    const p = person(), s = site();
+    return `${sub('보낼 서류 고르기', sel.length ? '<button class="tx" data-a="clear">모두 해제</button>' : '')}
+    <button class="pick" data-a="pickSite"><span>받을 현장</span><b>${s ? esc(s.name) : '안 정함'}</b>${ico('down', 22)}</button>
+    <div class="seg">${S.people.map((x) => { const n = x.slots.filter((d) => sel.includes(d.id)).length; return `<button data-a="who" data-id="${x.id}" class="${x.id === p.id ? 'on' : ''}" aria-pressed="${x.id === p.id}">${esc(x.name)}${n ? `<em>${n}</em>` : ''}</button>`; }).join('')}</div>
+    <div class="grid">${p.slots.map((d) => `<button class="doc ${sel.includes(d.id) ? 'on' : ''}" data-a="toggle" data-id="${d.id}" aria-pressed="${sel.includes(d.id)}"><b>${esc(d.name)}</b>${thumb(d, true)}</button>`).join('')}</div>
+    <div class="foot"><div><button class="cta" data-a="how" ${sel.length ? '' : 'disabled'}>${sel.length ? sel.length + '개 보내기' : '서류를 골라 주세요'}</button></div></div>`;
+  },
+  sites() {
+    return `<div class="bar"><h1>현장</h1><button class="ib" data-a="addSite" aria-label="현장 추가">${ico('plus')}</button></div>${S.sites.length ? `<div class="rows">${S.sites.map((s) => {
+      const ds = s.docs.map(find).filter((f) => f && f.d.versions[0]), over = ds.filter((f) => status(f.d).k === 'over');
+      return `<div class="site"><div><div><b>${esc(s.name)}</b><p>${s.last ? `서류 ${ds.length}개 · ${when(s.last)} 보냄` : '아직 보낸 적 없어요'}</p></div><span style="display:flex;flex:none"><button class="re" data-a="again" data-id="${s.id}">${s.last ? '다시 보내기' : '보내기'}</button><button class="ib" data-a="siteMenu" data-id="${s.id}" aria-label="${esc(s.name)} 더보기" style="margin-right:-12px">${ico('more')}</button></span></div>
+      ${ds.length ? `<div class="mini">${ds.slice(0, 5).map((f) => pic(f.d.versions[0].thumb)).join('')}${ds.length > 5 ? `<span>+${ds.length - 5}</span>` : ''}</div>` : ''}${over.length ? `<p class="bad">${esc(over.map((f) => f.d.name).join(', '))} 만료됐어요. 바꾸고 보내세요.</p>` : ''}</div>`;
+    }).join('')}</div>` : '<div class="empty"><b>아직 현장이 없어요</b>현장을 만들어 두면 다음에는 같은 서류를 바로 다시 보낼 수 있어요.</div>'}${tabs('sites')}`;
+  },
+  log() {
+    return `<div class="bar"><h1>보낸 기록</h1></div>${S.log.length ? `<div class="rows">${S.log.map((l) => `<button class="row" data-a="logItem" data-id="${l.id}"><span style="color:inherit;flex:1"><strong style="display:block">${esc(l.site)}</strong><small style="color:var(--sub);font-size:15px">${when(l.at)} · ${l.docs.length}개 · ${l.pdf ? 'PDF' : '사진'}</small></span>${ico('next', 20)}</button>`).join('')}</div>` : '<div class="empty"><b>보낸 기록이 없어요</b>서류를 보내면 언제, 어디에, 뭘 보냈는지 여기에 남아요.</div>'}${tabs('log')}`;
+  },
+  me() {
+    return `<div class="bar"><h1>설정</h1></div><div class="rows">${stored ? '' : '<p class="warn">이 화면에서는 저장이 안 돼요. 닫으면 서류가 사라져요.</p>'}
+    <button class="row" data-a="backup"><span style="color:inherit">백업 파일 만들기</span><span class="r" style="color:var(--sub);font-size:15px">${S.lastBackup ? when(S.lastBackup) + '에 했어요' : '아직 안 했어요'} ${ico('next', 20)}</span></button>
+    <button class="row" data-a="restore"><span style="color:inherit">백업 불러오기</span>${ico('next', 20)}</button>
+    <p style="padding-top:18px;color:var(--sub)">서류는 인터넷에 올라가지 않고 이 폰에만 저장돼요. 폰을 잃어버리거나 브라우저 기록을 지우면 같이 없어지니, 서류를 바꾼 뒤에는 백업해 두세요.</p><p style="padding-top:10px;color:var(--sub)">백업 파일에는 면허증 같은 개인정보가 그대로 들어 있어요. 남에게 보내지 마세요.</p></div>${tabs('me')}`;
+  }
+};
+function calendar(p, d, due) { const a = parse(due); a.setDate(a.getDate() - 14); const b = new Date(a); b.setDate(b.getDate() + 1); const f = (x) => ymd(x).replaceAll('-', ''); return 'https://calendar.google.com/calendar/render?action=TEMPLATE&dates=' + f(a) + '/' + f(b) + '&text=' + encodeURIComponent(`${p.name} ${d.name} 바꾸기 (${pretty(due)}까지)`); }
+
+let viewUrls = [], viewJob = 0;
+async function showDoc(v, el) {
+  const j = ++viewJob; viewUrls.forEach(URL.revokeObjectURL); viewUrls = []; if (!v || !el) return;
+  try {
+    const ps = await previews(await Promise.all(v.files.map((i) => DB.get('files', i)))); if (j !== viewJob) return;
+    viewUrls = ps.map((b) => URL.createObjectURL(b)); el.innerHTML = viewUrls.map((u, i) => `<img src="${u}" alt="${i + 1}쪽">`).join('');
+  } catch (e) { if (j === viewJob) el.innerHTML = '<span class="none">서류를 열지 못했어요</span>'; }
+}
+function render(top) {
+  const y = scrollY; app.innerHTML = (views[V.n] || views.home)(); hydrate(app);
+  if (V.n === 'doc') { const f = find(V.id); showDoc(f && f.d.versions[0], $('#view')); } else showDoc();
+  scrollTo(0, top ? 0 : y);
+}
+// ── 이동과 아래에서 올라오는 창 (폰의 뒤로 버튼도 된다) ──
+function go(v) { V = v; history.pushState({ v }, ''); render(true); }
+const hush = () => { $('#toast').className = ''; };
+function openSheet(title, html) {
+  hush();
+  sheetEl.innerHTML = `<div class="dim" data-a="close"></div><section class="card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><h2>${esc(title)}</h2><button class="ib" data-a="close" aria-label="닫기">${ico('x')}</button></header>${html}</section>`;
+  if (!sheetOpen) { sheetOpen = true; history.pushState({ v: V, sheet: 1 }, ''); }
+  hydrate(sheetEl);
+}
+const closeSheet = () => !sheetOpen ? Promise.resolve() : new Promise((ok) => { onClosed = ok; history.back(); });
+addEventListener('popstate', (e) => {
+  if (sheetOpen) { sheetOpen = false; job++; sheetEl.innerHTML = ''; const f = onClosed; onClosed = null; if (f) f(); return; }
+  V = (e.state && e.state.v) || { n: 'home' }; render(true);
+});
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetOpen) closeSheet(); if (e.key === 'Enter' && e.target.id === 'ask') { e.preventDefault(); $('[data-a=askOk]')?.click(); } });
+let askFn = null, sureFn = null;
+function ask(title, value, fn, ph = '') { askFn = fn; openSheet(title, `<input type="text" id="ask" maxlength="30" aria-label="${esc(title)}" placeholder="${esc(ph)}" value="${esc(value)}" autocomplete="off"><button class="cta" data-a="askOk" style="flex:none">저장</button>`); $('#ask').focus(); }
+function sure(title, text, yes, fn) { sureFn = fn; openSheet(title, `<p>${esc(text)}</p><div class="two"><button class="gray" data-a="close">취소</button><button class="cta red" data-a="sureOk">${esc(yes)}</button></div>`); }
+
+function editSheet() {
+  const p = person();
+  openSheet(p.name + ' 서류 칸', `${p.slots.map((d, i) => `<div class="li"><button data-a="renameSlot" data-id="${d.id}">${esc(d.name)}</button><button class="ib" data-a="up" data-id="${d.id}" aria-label="${esc(d.name)} 위로" ${i ? '' : 'disabled'}>${ico('up', 22)}</button><button class="ib" data-a="delSlot" data-id="${d.id}" aria-label="${esc(d.name)} 지우기">${ico('x', 22)}</button></div>`).join('')}<p>이름을 누르면 바꿀 수 있어요.</p><div class="two"><button class="gray" data-a="renamePerson">사람 이름</button><button class="gray" data-a="delPerson" ${S.people.length > 1 ? '' : 'disabled'}>사람 지우기</button></div>`);
+}
+let asPdf = true;
+const expired = () => sel.map(find).filter((f) => f && status(f.d).k === 'over');
+function howSheet() {
+  const o = (on, k, i, b, s) => `<button class="opt ${on ? 'on' : ''}" data-a="fmt" data-k="${k}" aria-pressed="${on}">${ico(i, 28)}<span><b>${b}</b><small>${s}</small></span>${on ? `<i style="color:var(--b);display:flex">${ico('check', 24)}</i>` : ''}</button>`;
+  const ex = expired();
+  openSheet(`서류 ${sel.length}개를 어떻게 보낼까요?`, `${ex.length ? `<p class="warn">${esc(ex.map((f) => `${f.p.name} ${f.d.name}`).join(', '))} 기간이 끝났어요.</p>` : ''}${o(asPdf, 'pdf', 'pdf', 'PDF 하나로 묶기', esc(safe((site()?.name || '현장') + ' 서류')) + '.pdf')}${o(!asPdf, 'pic', 'pic', '사진으로 보내기', '쪽마다 사진 한 장씩')}<p id="info">파일을 준비하는 중이에요</p><button class="cta" data-a="share" id="share" style="flex:none" disabled>카카오톡·문자로 보내기</button>`);
+  prepare();
+}
+// 누르는 순간 바로 공유창이 뜨도록 파일을 미리 만들어 둔다.
+async function prepare() {
+  const j = ++job; ready = null;
+  try {
+    const items = []; for (const id of sel) { const f = find(id); if (f && f.d.versions[0]) items.push({ person: f.p.name, name: f.d.name, blobs: await Promise.all(f.d.versions[0].files.map((i) => DB.get('files', i))) }); }
+    const files = await makeFiles(items, asPdf, site()?.name || '현장'); if (j !== job) return;
+    const size = files.reduce((a, f) => a + f.size, 0), info = $('#info'), b = $('#share');
+    if (!asPdf && files.length > LIMIT) { info.textContent = `사진이 ${files.length}장이에요. 한 번에 ${LIMIT}장까지만 보낼 수 있으니 PDF로 묶어 주세요.`; return; }
+    ready = files; info.textContent = `크기 ${mb(size)}${size > 1e6 ? '. 문자는 용량이 크면 안 갈 수 있으니 카톡을 추천해요.' : ''}`;
+    if (!canSend(files)) { b.textContent = framed() ? '미리보기에서는 보낼 수 없어요' : '파일로 저장하기'; if (framed()) { info.textContent += ' 폰에 설치하면 카톡으로 보낼 수 있어요.'; return; } }
+    b.disabled = false;
+  } catch (e) { if (j === job) $('#info').textContent = '파일을 만들지 못했어요. 창을 닫고 다시 해 보세요.'; }
+}
+const fail = (e) => toast(e && e.name === 'QuotaExceededError' ? '폰 저장 공간이 부족해요.' : (e && /[가-힣]/.test(e.message) ? e.message : '저장하지 못했어요. 다시 해 보세요.'));
+const openSend = async () => { await closeSheet(); sel = sel.filter((id) => find(id)?.d.versions[0]); go({ n: 'send' }); };
+function useSite(s) { siteId = s ? s.id : null; if (s && s.docs.length) sel = s.docs.filter((id) => find(id)?.d.versions[0]); }
+
+const act = {
+  back: () => history.back(), close: () => closeSheet(),
+  tab: (e) => { const v = e.dataset.v; if (V.n !== v) go({ n: v }); },
+  who: (e) => { who = e.dataset.id; render(); },
+  askOk: async () => { const v = $('#ask').value.trim(); if (!v) return toast('이름을 적어 주세요.'); const f = askFn; await closeSheet(); await f(v); render(); },
+  sureOk: async () => { const f = sureFn; await closeSheet(); await f(); render(); },
+  doc: async (e) => { const id = e.dataset.id; await closeSheet(); target = id; go({ n: 'doc', id }); if (!find(id).d.versions.length) act.put(); },
+  addPerson: () => ask('누구를 추가할까요?', '', async (v) => { const p = newPerson(v); await change((s) => { s.people.push(p); }); who = p.id; }, '예: 김기사'),
+  addSlot: () => ask('새 서류 칸 이름', '', (v) => { const id = person().id; return change((s) => { s.people.find((p) => p.id === id).slots.push({ id: uid(), name: v, cycle: 0, versions: [] }); }); }, '예: 통장 사본'),
+  edit: editSheet,
+  renameSlot: (e) => { const id = e.dataset.id; ask('서류 이름 바꾸기', find(id).d.name, (v) => change((s) => { inn(s, id).name = v; })); },
+  renamePerson: () => { const { id, name } = person(); ask('사람 이름 바꾸기', name, (v) => change((s) => { s.people.find((p) => p.id === id).name = v; })); },
+  up: async (e) => { const id = e.dataset.id, pid = person().id; await change((s) => { const l = s.people.find((p) => p.id === pid).slots, i = l.findIndex((d) => d.id === id); if (i > 0) [l[i - 1], l[i]] = [l[i], l[i - 1]]; }); render(); editSheet(); },
+  delSlot: (e) => { const id = e.dataset.id, d = find(id).d; sure(`${d.name} 칸을 지울까요?`, d.versions.length ? '안에 든 서류와 지난 서류도 모두 지워지고, 되돌릴 수 없어요.' : '비어 있는 칸이에요.', '지우기', async () => { await change((s) => { s.people.forEach((p) => { p.slots = p.slots.filter((x) => x.id !== id); }); s.sites.forEach((x) => { x.docs = x.docs.filter((k) => k !== id); }); }, {}, d.versions.flatMap(verIds)); sel = sel.filter((k) => k !== id); if (V.n === 'doc') history.back(); }); },
+  delPerson: () => { const p = person(), ids = p.slots.map((d) => d.id); sure(`${p.name} 서류를 모두 지울까요?`, `${p.slots.filter((d) => d.versions.length).length}개 서류가 지워지고, 되돌릴 수 없어요.`, '모두 지우기', async () => { await change((s) => { s.people = s.people.filter((x) => x.id !== p.id); s.sites.forEach((x) => { x.docs = x.docs.filter((k) => !ids.includes(k)); }); }, {}, p.slots.flatMap((d) => d.versions.flatMap(verIds))); sel = sel.filter((k) => !ids.includes(k)); who = null; }); },
+  dues: () => openSheet('확인할 서류', dues().map(({ p, d, st }) => `<button class="li" data-a="doc" data-id="${d.id}"><span>${esc(p.name)} · ${esc(d.name)}</span><em class="chip ${st.k}" style="font-style:normal">${st.t}</em></button>`).join('')),
+  docMenu: () => { const d = find(V.id).d; openSheet(d.name, `<button class="li" data-a="renameSlot" data-id="${d.id}"><span>이름 바꾸기</span></button>${d.versions.length ? '<button class="li" data-a="delVer" data-i="0"><span>지금 서류 지우기</span></button>' : ''}<button class="li" data-a="delSlot" data-id="${d.id}" style="color:#B42318"><span>칸 지우기</span></button>`); },
+  cycle: async (e) => { const id = V.id, n = +e.dataset.n; await change((s) => { inn(s, id).cycle = n; }); render(); },
+  put: () => { target = V.id; openSheet(find(V.id).d.versions.length ? '새 서류로 바꾸기' : '서류 넣기', `<button class="opt" data-a="file" data-k="cam">${ico('cam', 28)}<span><b>사진 찍기</b></span></button><button class="opt" data-a="file" data-k="pic">${ico('pic', 28)}<span><b>갤러리에서 고르기</b><small>앞뒤처럼 여러 장을 골라도 돼요</small></span></button><button class="opt" data-a="file" data-k="pdf">${ico('pdf', 28)}<span><b>PDF 파일 넣기</b></span></button>`); },
+  file: (e) => { $('#f-' + e.dataset.k).click(); closeSheet(); },
+  old: () => { const d = find(V.id).d; openSheet('지난 서류', d.versions.slice(1).map((v, i) => `<div class="li"><span style="gap:12px">${pic(v.thumb, 'old')}${v.date ? pretty(v.date) + ' 검사' : when(v.at) + ' 넣음'}</span><button class="re" data-a="revive" data-i="${i + 1}">다시 쓰기</button><button class="ib" data-a="delVer" data-i="${i + 1}" aria-label="지우기">${ico('x', 22)}</button></div>`).join('')); },
+  revive: async (e) => { const i = +e.dataset.i, id = V.id; await closeSheet(); await change((s) => { const l = inn(s, id).versions; l.unshift(...l.splice(i, 1)); }); render(); toast('지난 서류로 되돌렸어요.'); },
+  delVer: (e) => { const i = +e.dataset.i, id = V.id, v = find(id).d.versions[i]; sure('이 서류를 지울까요?', '지우면 되돌릴 수 없어요.', '지우기', () => change((s) => { inn(s, id).versions.splice(i, 1); }, {}, verIds(v))); },
+  send: () => openSend(), sendOne: () => { sel = [V.id]; siteId = null; who = find(V.id).p.id; openSend(); },
+  toggle: (e) => { const id = e.dataset.id; if (!find(id).d.versions[0]) return toast('아직 안 넣은 서류예요. 서류함에서 먼저 넣어 주세요.'); sel = sel.includes(id) ? sel.filter((k) => k !== id) : [...sel, id]; render(); },
+  clear: () => { sel = []; render(); },
+  pickSite: () => openSheet('받을 현장', `${S.sites.map((s) => `<button class="li" data-a="siteOk" data-id="${s.id}"><span>${esc(s.name)}</span>${s.id === siteId ? ico('check', 22) : ''}</button>`).join('')}<button class="li" data-a="siteOk" data-id=""><span>안 정하고 보내기</span></button><button class="cta" data-a="addSite" style="flex:none">새 현장 만들기</button>`),
+  siteOk: async (e) => { const s = site(e.dataset.id); await closeSheet(); useSite(s); render(); },
+  addSite: () => ask('새 현장 이름', '', async (v) => { const x = { id: uid(), name: v, docs: [], last: 0 }; await change((s) => { s.sites.unshift(x); }); siteId = x.id; }, '예: 검단 아파트 현장'),
+  again: (e) => { const s = site(e.dataset.id); if (!s.docs.length) sel = []; useSite(s); openSend(); },
+  siteMenu: (e) => { const s = site(e.dataset.id); openSheet(s.name, `<button class="li" data-a="renameSite" data-id="${s.id}"><span>이름 바꾸기</span></button><button class="li" data-a="delSite" data-id="${s.id}" style="color:#B42318"><span>현장 지우기</span></button>`); },
+  renameSite: (e) => { const id = e.dataset.id; ask('현장 이름 바꾸기', site(id).name, (v) => change((s) => { s.sites.find((x) => x.id === id).name = v; })); },
+  delSite: (e) => { const id = e.dataset.id; sure(`${site(id).name} 현장을 지울까요?`, '서류와 보낸 기록은 그대로 남아요.', '지우기', async () => { await change((s) => { s.sites = s.sites.filter((x) => x.id !== id); }); if (siteId === id) siteId = null; }); },
+  how: howSheet, fmt: (e) => { asPdf = e.dataset.k === 'pdf'; howSheet(); },
+  share: async () => {
+    if (!ready || busy) return; busy = true; const files = ready, share = canSend(files);
+    try { if (share) await navigator.share({ files }); else files.forEach(saveFile); }
+    catch (e) { busy = false; if (e.name !== 'AbortError') toast('공유창을 열지 못했어요. 다시 눌러 보세요.'); return; }
+    try {
+      const docs = sel.map(find).filter(Boolean).map((f) => ({ p: f.p.name, n: f.d.name })), ids = [...sel], sid = siteId, name = site()?.name || '현장 안 정함', pdf = asPdf;
+      if (share) await change((s) => { const now = Date.now(); s.log.unshift({ id: uid(), at: now, site: name, docs, pdf }); const x = s.sites.find((k) => k.id === sid); if (x) { x.docs = ids; x.last = now; } });
+      await closeSheet(); if (share) { sel = []; siteId = null; } render(); toast(share ? '보낸 기록에 남겼어요.' : '파일로 저장했어요.');
+    } finally { busy = false; }
+  },
+  logItem: (e) => { const l = S.log.find((x) => x.id === e.dataset.id); openSheet(l.site, `<p>${when(l.at)}에 ${l.pdf ? 'PDF로' : '사진으로'} 보냈어요.</p>${l.docs.map((d) => `<div class="li"><span>${esc(d.p)} · ${esc(d.n)}</span></div>`).join('')}`); },
+  backup: async () => { if (framed()) return toast('미리보기에서는 백업할 수 없어요. 폰에 설치하면 돼요.'); toast('백업 파일을 만드는 중이에요.'); const f = await makeBackup(S); saveFile(f); await change((s) => { s.lastBackup = Date.now(); }); render(); toast(`백업 파일을 내려받았어요 (${mb(f.size)}).`); },
+  restore: () => $('#f-back').click()
+};
+document.addEventListener('click', async (e) => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; hush(); try { await act[b.dataset.a](b); } catch (x) { console.error(x); fail(x); } });
+document.addEventListener('change', async (e) => {
+  const i = e.target;
+  try {
+    if (i.id === 'd-date' || i.id === 'd-until') { const id = V.id, k = i.id.slice(2), v = i.value; await change((s) => { inn(s, id).versions[0][k] = v; }); render(); return; }
+    if (i.type !== 'file' || !i.files.length) return;
+    const list = [...i.files]; i.value = '';
+    if (i.id === 'f-back') { const b = await readBackup(list[0]); sure('백업을 불러올까요?', `지금 이 폰에 있는 서류는 모두 지워지고 백업에 있는 서류(${b.state.people.map((p) => p.name).join(', ')})로 바뀌어요.`, '불러오기', async () => { await DB.replaceAll(b.state, b.files); S = b.state; urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); sel = []; siteId = who = null; toast('백업을 불러왔어요.'); }); return; }
+    const id = target; toast('서류를 넣는 중이에요.');
+    const r = await importFiles(list), put = {}, files = r.files.map((b) => { const k = uid(); put[k] = b; return k; }), t = uid(); put[t] = r.thumb;
+    await change((s) => { inn(s, id).versions.unshift({ id: uid(), at: Date.now(), files, thumb: t, wide: r.wide }); }, put);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    render(true); toast(find(id).d.cycle ? '서류를 넣었어요. 날짜도 넣어 주세요.' : '서류를 넣었어요.');
+  } catch (x) { console.error(x); fail(x); }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S && !sheetOpen && V.n !== 'doc') render(); });
+
+(async () => {
+  try {
+    stored = await DB.init(); S = await DB.get('meta', 'state');
+    if (!S) { S = firstState(); await DB.commit(S); }
+    history.replaceState({ v: V }, ''); render(true); if (!stored) toast('이 화면에서는 저장이 안 돼요. 연습만 해 보세요.');
+  } catch (e) { console.error(e); app.innerHTML = '<p class="boot">서류함을 열지 못했어요. 앱을 닫았다가 다시 열어 주세요.</p>'; }
+  if ('serviceWorker' in navigator && !framed() && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
