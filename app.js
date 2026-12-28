@@ -34,11 +34,20 @@ const thumb = (d, pickMode) => {
 const dues = () => S.people.flatMap((p) => p.slots.map((d) => ({ p, d, st: status(d) }))).filter((x) => ['soon', 'over', 'ask'].includes(x.st.k)).sort((a, b) => (a.st.due || '9') < (b.st.due || '9') ? -1 : 1);
 const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
 
+// 설치: 갤럭시는 설치 창을 바로 띄우고, 아이폰은 방법을 알려준다.
+let installEv = null;
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const iphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const canInstall = () => !framed() && !installed();
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; });
+addEventListener('appinstalled', () => { installEv = null; if (S && !sheetOpen) render(); toast('설치했어요. 홈 화면에서 열어 주세요.'); });
+
 const views = {
   home() {
     const p = person(), n = dues().length;
     return `<div class="bar"><h1>서류함</h1><button class="tx" data-a="edit">칸 편집</button></div>
     <div class="faces">${S.people.map((x) => `<button data-a="who" data-id="${x.id}" class="${x.id === p.id ? 'on' : ''}" aria-pressed="${x.id === p.id}"><i>${esc([...x.name].length > 2 && /^\S+$/.test(x.name) ? [...x.name].slice(-2).join('') : [...x.name].slice(0, 2).join(''))}</i><span>${esc(x.name)}</span></button>`).join('')}<button data-a="addPerson"><i>${ico('plus', 24)}</i><span>추가</span></button></div>
+    ${canInstall() ? `<button class="note inst" data-a="install"><span>폰에 설치하고 쓰세요</span>${ico('next', 20)}</button>` : ''}
     ${n ? `<button class="note" data-a="dues"><span>확인할 서류가 ${n}개 있어요</span>${ico('next', 20)}</button>` : ''}
     <div class="grid">${p.slots.map((d) => `<button class="doc" data-a="doc" data-id="${d.id}"><b>${esc(d.name)}</b>${thumb(d)}</button>`).join('')}<button class="doc" data-a="addSlot"><b>새 칸</b><span class="th"><span class="none">${ico('plus', 24)}칸 만들기</span></span></button></div>${tabs('home')}`;
   },
@@ -75,6 +84,7 @@ const views = {
   },
   me() {
     return `<div class="bar"><h1>설정</h1></div><div class="rows">${stored ? '' : '<p class="warn">이 화면에서는 저장이 안 돼요. 닫으면 서류가 사라져요.</p>'}
+    ${canInstall() ? `<button class="row" data-a="install"><span style="color:inherit">폰에 설치하기</span>${ico('next', 20)}</button>` : ''}
     <button class="row" data-a="backup"><span style="color:inherit">백업 파일 만들기</span><span class="r" style="color:var(--sub);font-size:15px">${S.lastBackup ? when(S.lastBackup) + '에 했어요' : '아직 안 했어요'} ${ico('next', 20)}</span></button>
     <button class="row" data-a="restore"><span style="color:inherit">백업 불러오기</span>${ico('next', 20)}</button>
     <p style="padding-top:18px;color:var(--sub)">서류는 인터넷에 올라가지 않고 이 폰에만 저장돼요. 폰을 잃어버리거나 브라우저 기록을 지우면 같이 없어지니, 서류를 바꾼 뒤에는 백업해 두세요.</p><p style="padding-top:10px;color:var(--sub)">백업 파일에는 면허증 같은 개인정보가 그대로 들어 있어요. 남에게 보내지 마세요.</p></div>${tabs('me')}`;
@@ -189,6 +199,14 @@ const act = {
   },
   logItem: (e) => { const l = S.log.find((x) => x.id === e.dataset.id); openSheet(l.site, `<p>${when(l.at)}에 ${l.pdf ? 'PDF로' : '사진으로'} 보냈어요.</p>${l.docs.map((d) => `<div class="li"><span>${esc(d.p)} · ${esc(d.n)}</span></div>`).join('')}`); },
   backup: async () => { if (framed()) return toast('미리보기에서는 백업할 수 없어요. 폰에 설치하면 돼요.'); toast('백업 파일을 만드는 중이에요.'); const f = await makeBackup(S); saveFile(f); await change((s) => { s.lastBackup = Date.now(); }); render(); toast(`백업 파일을 내려받았어요 (${mb(f.size)}).`); },
+  install: async () => {
+    if (installEv) { const e = installEv; installEv = null; await e.prompt(); return; }
+    const kakao = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV/i.test(navigator.userAgent);
+    const steps = kakao ? [`지금은 다른 앱 안에서 열려 있어요. ${iphone() ? '사파리' : '크롬'}에서 이 주소를 열어 주세요.`, location.href.split('#')[0]]
+      : iphone() ? ['화면 아래(또는 위) 공유 버튼을 눌러요. 네모에서 화살표가 위로 나온 모양이에요. 안 보이면 점 세 개(···)를 먼저 눌러요.', '목록을 내려서 ‘홈 화면에 추가’를 눌러요.', '오른쪽 위 ‘추가’를 눌러요.']
+      : ['브라우저의 메뉴 버튼을 눌러요. 크롬은 오른쪽 위 점 세 개, 삼성 인터넷은 아래 줄 세 개예요.', '‘홈 화면에 추가’나 ‘앱 설치’를 눌러요.', '‘설치’나 ‘추가’를 눌러요.'];
+    openSheet('폰에 설치하기', `${steps.map((t, i) => `<div class="li step"><span><b>${i + 1}</b>${esc(t)}</span></div>`).join('')}<p class="warn">서류는 설치한 다음, 홈 화면에서 앱을 열어 넣어 주세요.${iphone() ? ' 아이폰은 사파리에서 넣은 서류가 설치한 앱에 안 보여요.' : ''}</p>`);
+  },
   restore: () => $('#f-back').click()
 };
 document.addEventListener('click', async (e) => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; hush(); try { await act[b.dataset.a](b); } catch (x) { console.error(x); fail(x); } });

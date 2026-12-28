@@ -76,3 +76,5 @@ input[type=date],input[type=text]{height:48px;width:100%;padding:0 12px;border:1
 @media(max-width:359px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .li img.old{width:40px;height:50px;object-fit:cover;object-position:top;border-radius:4px;border:1px solid #DFE2E6}
+.inst{background:#E8F0FE;color:#0B4BB3}
+.step span{padding:10px 0;gap:12px;align-items:flex-start!important}.step b{flex:none;width:26px;height:26px;border-radius:50%;background:var(--b);color:#fff;font-size:15px;line-height:26px;text-align:center}
