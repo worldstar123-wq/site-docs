@@ -8,7 +8,7 @@ const PATHS = {
 };
 const ico = (n, s = 26) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${n === 'more' ? 3 : 1.9}" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="${PATHS[n]}"/></svg>`;
 
-let S, V = { n: 'home' }, who = null, sel = [], siteId = null, sheetOpen = false, onClosed = null, target = null, ready = null, job = 0, stored = true, busy = false;
+let S, V = { n: 'home' }, who = null, sel = [], siteId = null, sheetOpen = false, onClosed = null, target = null, ready = null, job = 0, stored = true, busy = false, picking = false, onPicked = null, fromHow = false;
 const app = $('#app'), sheetEl = $('#sheet');
 const person = () => S.people.find((p) => p.id === who) || S.people[0];
 const find = (id) => { for (const p of S.people) { const d = p.slots.find((x) => x.id === id); if (d) return { p, d }; } return null; };
@@ -29,7 +29,7 @@ const tabs = (on) => { const t = (k, l, i) => `<button data-a="tab" data-v="${k}
 const sub = (t, extra = '') => `<div class="bar sub"><button class="ib" data-a="back" aria-label="뒤로">${ico('back')}</button><h1>${esc(t)}</h1>${extra}</div>`;
 const thumb = (d, pickMode) => {
   const st = status(d), v = d.versions[0], at = sel.indexOf(d.id);
-  return `<span class="th">${v ? pic(v.thumb, v.wide ? 'wide' : '') : `<span class="none">${pickMode ? '없음' : ico('plus', 24) + '추가하기'}</span>`}${st.t ? `<span class="tag ${st.k}">${st.t}</span>` : ''}${pickMode && v ? `<span class="no">${at >= 0 ? at + 1 : ''}</span>` : ''}</span>`;
+  return `<span class="th ${st.t ? 'b-' + st.k : ''}">${v ? pic(v.thumb, v.wide ? 'wide' : '') : `<span class="none">${pickMode ? '없음' : ico('plus', 24) + '추가하기'}</span>`}${st.t ? `<span class="tag ${st.k}">${st.t}</span>` : ''}${pickMode && v ? `<span class="no">${at >= 0 ? at + 1 : ''}</span>` : ''}</span>`;
 };
 const dues = () => S.people.flatMap((p) => p.slots.map((d) => ({ p, d, st: status(d) }))).filter((x) => ['soon', 'over', 'ask'].includes(x.st.k)).sort((a, b) => (a.st.due || '9') < (b.st.due || '9') ? -1 : 1);
 const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
@@ -42,14 +42,20 @@ const canInstall = () => !framed() && !installed();
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; });
 addEventListener('appinstalled', () => { installEv = null; if (S && !sheetOpen) render(); toast('설치했어요. 홈 화면에서 열어 주세요.'); });
 
+const has = (p) => p.slots.filter((d) => d.versions[0]).map((d) => d.id);
+const picked = (p) => p.slots.filter((d) => sel.includes(d.id)).length;
+const allOn = (p) => has(p).length > 0 && has(p).every((id) => sel.includes(id));
+const allBtn = (p) => `<button class="tx all" data-a="all" ${has(p).length ? '' : 'disabled'}>${allOn(p) ? '전체 해제' : '전체 선택'}</button>`;
+const pickCell = (d) => `<button class="doc ${sel.includes(d.id) ? 'on' : ''}" data-a="toggle" data-id="${d.id}" aria-pressed="${sel.includes(d.id)}"><b>${esc(d.name)}</b>${thumb(d, true)}</button>`;
+const sendBar = () => `<div class="foot"><div><button class="cta" data-a="how" ${sel.length ? '' : 'disabled'}>${sel.length ? sel.length + '개 보내기' : '서류를 골라 주세요'}</button></div></div>`;
 const views = {
   home() {
     const p = person(), n = dues().length;
-    return `<div class="bar"><h1>서류함</h1><button class="tx" data-a="edit">칸 편집</button></div>
-    <div class="faces">${S.people.map((x) => `<button data-a="who" data-id="${x.id}" class="${x.id === p.id ? 'on' : ''}" aria-pressed="${x.id === p.id}"><i>${esc([...x.name].length > 2 && /^\S+$/.test(x.name) ? [...x.name].slice(-2).join('') : [...x.name].slice(0, 2).join(''))}</i><span>${esc(x.name)}</span></button>`).join('')}<button data-a="addPerson"><i>${ico('plus', 24)}</i><span>추가</span></button></div>
-    ${canInstall() ? `<button class="note inst" data-a="install"><span>폰에 설치하고 쓰세요</span>${ico('next', 20)}</button>` : ''}
-    ${n ? `<button class="note" data-a="dues"><span>확인할 서류가 ${n}개 있어요</span>${ico('next', 20)}</button>` : ''}
-    <div class="grid">${p.slots.map((d) => `<button class="doc" data-a="doc" data-id="${d.id}"><b>${esc(d.name)}</b>${thumb(d)}</button>`).join('')}<button class="doc" data-a="addSlot"><b>새 칸</b><span class="th"><span class="none">${ico('plus', 24)}칸 만들기</span></span></button></div>${tabs('home')}`;
+    return `${picking ? `<div class="bar sub"><button class="ib" data-a="pickEnd" aria-label="고르기 끝내기">${ico('x')}</button><h1>${sel.length ? sel.length + '개 골랐어요' : '서류를 골라 주세요'}</h1>${allBtn(p)}</div>` : '<div class="bar"><h1>서류함</h1><button class="tx" data-a="pickStart">선택</button><button class="tx" data-a="edit">칸 편집</button></div>'}
+    <div class="faces">${S.people.map((x) => `<button data-a="who" data-id="${x.id}" class="${x.id === p.id ? 'on' : ''}" aria-pressed="${x.id === p.id}"><i>${esc([...x.name].length > 2 && /^\S+$/.test(x.name) ? [...x.name].slice(-2).join('') : [...x.name].slice(0, 2).join(''))}</i><span>${esc(x.name)}${picking && picked(x) ? ` <em>${picked(x)}</em>` : ''}</span></button>`).join('')}${picking ? '' : `<button data-a="addPerson"><i>${ico('plus', 24)}</i><span>추가</span></button>`}</div>
+    ${!picking && canInstall() ? `<button class="note inst" data-a="install"><span>폰에 설치하고 쓰세요</span>${ico('next', 20)}</button>` : ''}
+    ${!picking && n ? `<button class="note" data-a="dues"><span>확인할 서류가 ${n}개 있어요</span>${ico('next', 20)}</button>` : ''}
+    <div class="grid">${p.slots.map((d) => picking ? pickCell(d) : `<button class="doc" data-a="doc" data-id="${d.id}"><b>${esc(d.name)}</b>${thumb(d)}</button>`).join('')}${picking ? '' : `<button class="doc" data-a="addSlot"><b>새 칸</b><span class="th"><span class="none">${ico('plus', 24)}칸 만들기</span></span></button>`}</div>${picking ? sendBar() : tabs('home')}`;
   },
   doc() {
     const f = find(V.id); if (!f) return views.home();
@@ -66,11 +72,10 @@ const views = {
   },
   send() {
     const p = person(), s = site();
-    return `${sub('보낼 서류 고르기', sel.length ? '<button class="tx" data-a="clear">모두 해제</button>' : '')}
+    return `${sub('보낼 서류 고르기', allBtn(p))}
     <button class="pick" data-a="pickSite"><span>받을 현장</span><b>${s ? esc(s.name) : '안 정함'}</b>${ico('down', 22)}</button>
     <div class="seg">${S.people.map((x) => { const n = x.slots.filter((d) => sel.includes(d.id)).length; return `<button data-a="who" data-id="${x.id}" class="${x.id === p.id ? 'on' : ''}" aria-pressed="${x.id === p.id}">${esc(x.name)}${n ? `<em>${n}</em>` : ''}</button>`; }).join('')}</div>
-    <div class="grid">${p.slots.map((d) => `<button class="doc ${sel.includes(d.id) ? 'on' : ''}" data-a="toggle" data-id="${d.id}" aria-pressed="${sel.includes(d.id)}"><b>${esc(d.name)}</b>${thumb(d, true)}</button>`).join('')}</div>
-    <div class="foot"><div><button class="cta" data-a="how" ${sel.length ? '' : 'disabled'}>${sel.length ? sel.length + '개 보내기' : '서류를 골라 주세요'}</button></div></div>`;
+    <div class="grid">${p.slots.map(pickCell).join('')}</div>${sendBar()}`;
   },
   sites() {
     return `<div class="bar"><h1>현장</h1><button class="ib" data-a="addSite" aria-label="현장 추가">${ico('plus')}</button></div>${S.sites.length ? `<div class="rows">${S.sites.map((s) => {
@@ -117,6 +122,7 @@ function openSheet(title, html) {
 const closeSheet = () => !sheetOpen ? Promise.resolve() : new Promise((ok) => { onClosed = ok; history.back(); });
 addEventListener('popstate', (e) => {
   if (sheetOpen) { sheetOpen = false; job++; sheetEl.innerHTML = ''; const f = onClosed; onClosed = null; if (f) f(); return; }
+  if (picking) { picking = false; sel = []; const f = onPicked; onPicked = null; V = { n: 'home' }; render(); if (f) f(); return; }
   V = (e.state && e.state.v) || { n: 'home' }; render(true);
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetOpen) closeSheet(); if (e.key === 'Enter' && e.target.id === 'ask') { e.preventDefault(); $('[data-a=askOk]')?.click(); } });
@@ -133,7 +139,7 @@ const expired = () => sel.map(find).filter((f) => f && status(f.d).k === 'over')
 function howSheet() {
   const o = (on, k, i, b, s) => `<button class="opt ${on ? 'on' : ''}" data-a="fmt" data-k="${k}" aria-pressed="${on}">${ico(i, 28)}<span><b>${b}</b><small>${s}</small></span>${on ? `<i style="color:var(--b);display:flex">${ico('check', 24)}</i>` : ''}</button>`;
   const ex = expired();
-  openSheet(`서류 ${sel.length}개를 어떻게 보낼까요?`, `${ex.length ? `<p class="warn">${esc(ex.map((f) => `${f.p.name} ${f.d.name}`).join(', '))} 기간이 끝났어요.</p>` : ''}${o(asPdf, 'pdf', 'pdf', 'PDF 하나로 묶기', esc(safe((site()?.name || '현장') + ' 서류')) + '.pdf')}${o(!asPdf, 'pic', 'pic', '사진으로 보내기', '쪽마다 사진 한 장씩')}<p id="info">파일을 준비하는 중이에요</p><button class="cta" data-a="share" id="share" style="flex:none" disabled>카카오톡·문자로 보내기</button>`);
+  openSheet(`서류 ${sel.length}개를 어떻게 보낼까요?`, `${ex.length ? `<p class="warn">${esc(ex.map((f) => `${f.p.name} ${f.d.name}`).join(', '))} 기간이 끝났어요.</p>` : ''}<button class="pick inn" data-a="howSite"><span>받을 현장</span><b>${esc(site()?.name || '안 정함')}</b>${ico('down', 22)}</button>${o(asPdf, 'pdf', 'pdf', 'PDF 하나로 묶기', esc(safe((site()?.name || '현장') + ' 서류')) + '.pdf')}${o(!asPdf, 'pic', 'pic', '사진으로 보내기', '쪽마다 사진 한 장씩')}<p id="info">파일을 준비하는 중이에요</p><button class="cta" data-a="share" id="share" style="flex:none" disabled>카카오톡·문자로 보내기</button>`);
   prepare();
 }
 // 누르는 순간 바로 공유창이 뜨도록 파일을 미리 만들어 둔다.
@@ -178,10 +184,12 @@ const act = {
   delVer: (e) => { const i = +e.dataset.i, id = V.id, v = find(id).d.versions[i]; sure('이 서류를 지울까요?', '지우면 되돌릴 수 없어요.', '지우기', () => change((s) => { inn(s, id).versions.splice(i, 1); }, {}, verIds(v))); },
   send: () => openSend(), sendOne: () => { sel = [V.id]; siteId = null; who = find(V.id).p.id; openSend(); },
   toggle: (e) => { const id = e.dataset.id; if (!find(id).d.versions[0]) return toast('아직 안 넣은 서류예요. 서류함에서 먼저 넣어 주세요.'); sel = sel.includes(id) ? sel.filter((k) => k !== id) : [...sel, id]; render(); },
-  clear: () => { sel = []; render(); },
-  pickSite: () => openSheet('받을 현장', `${S.sites.map((s) => `<button class="li" data-a="siteOk" data-id="${s.id}"><span>${esc(s.name)}</span>${s.id === siteId ? ico('check', 22) : ''}</button>`).join('')}<button class="li" data-a="siteOk" data-id=""><span>안 정하고 보내기</span></button><button class="cta" data-a="addSite" style="flex:none">새 현장 만들기</button>`),
-  siteOk: async (e) => { const s = site(e.dataset.id); await closeSheet(); useSite(s); render(); },
-  addSite: () => ask('새 현장 이름', '', async (v) => { const x = { id: uid(), name: v, docs: [], last: 0 }; await change((s) => { s.sites.unshift(x); }); siteId = x.id; }, '예: 검단 아파트 현장'),
+  all: () => { const p = person(), ids = has(p); sel = allOn(p) ? sel.filter((k) => !ids.includes(k)) : [...sel, ...ids.filter((k) => !sel.includes(k))]; render(); },
+  pickStart: () => startPick(null), pickEnd: () => endPick(),
+  howSite: () => { act.pickSite(); fromHow = true; },
+  pickSite: () => { fromHow = false; openSheet('받을 현장', `${S.sites.map((s) => `<button class="li" data-a="siteOk" data-id="${s.id}"><span>${esc(s.name)}</span>${s.id === siteId ? ico('check', 22) : ''}</button>`).join('')}<button class="li" data-a="siteOk" data-id=""><span>안 정하고 보내기</span></button><button class="cta" data-a="addSite" style="flex:none">새 현장 만들기</button>`); },
+  siteOk: async (e) => { const s = site(e.dataset.id); if (fromHow) { fromHow = false; siteId = s ? s.id : null; howSheet(); return; } await closeSheet(); useSite(s); render(); },
+  addSite: () => { const back = fromHow && sheetOpen; fromHow = false; ask('새 현장 이름', '', async (v) => { const x = { id: uid(), name: v, docs: [], last: 0 }; await change((s) => { s.sites.unshift(x); }); siteId = x.id; if (back) { render(); howSheet(); } }, '예: 검단 아파트 현장'); },
   again: (e) => { const s = site(e.dataset.id); if (!s.docs.length) sel = []; useSite(s); openSend(); },
   siteMenu: (e) => { const s = site(e.dataset.id); openSheet(s.name, `<button class="li" data-a="renameSite" data-id="${s.id}"><span>이름 바꾸기</span></button><button class="li" data-a="delSite" data-id="${s.id}" style="color:#B42318"><span>현장 지우기</span></button>`); },
   renameSite: (e) => { const id = e.dataset.id; ask('현장 이름 바꾸기', site(id).name, (v) => change((s) => { s.sites.find((x) => x.id === id).name = v; })); },
@@ -194,7 +202,7 @@ const act = {
     try {
       const docs = sel.map(find).filter(Boolean).map((f) => ({ p: f.p.name, n: f.d.name })), ids = [...sel], sid = siteId, name = site()?.name || '현장 안 정함', pdf = asPdf;
       if (share) await change((s) => { const now = Date.now(); s.log.unshift({ id: uid(), at: now, site: name, docs, pdf }); const x = s.sites.find((k) => k.id === sid); if (x) { x.docs = ids; x.last = now; } });
-      await closeSheet(); if (share) { sel = []; siteId = null; } render(); toast(share ? '보낸 기록에 남겼어요.' : '파일로 저장했어요.');
+      await closeSheet(); if (share) { if (picking) await endPick(); sel = []; siteId = null; } render(); toast(share ? '보낸 기록에 남겼어요.' : '파일로 저장했어요.');
     } finally { busy = false; }
   },
   logItem: (e) => { const l = S.log.find((x) => x.id === e.dataset.id); openSheet(l.site, `<p>${when(l.at)}에 ${l.pdf ? 'PDF로' : '사진으로'} 보냈어요.</p>${l.docs.map((d) => `<div class="li"><span>${esc(d.p)} · ${esc(d.n)}</span></div>`).join('')}`); },
@@ -209,6 +217,21 @@ const act = {
   },
   restore: () => $('#f-back').click()
 };
+// 첫 화면에서 서류를 꾹 누르면 여러 개 고르기로 바뀐다.
+function startPick(id) { picking = true; sel = id ? [id] : []; siteId = null; history.pushState({ v: { n: 'home' } }, ''); hush(); render(); }
+const endPick = () => !picking ? Promise.resolve() : new Promise((ok) => { onPicked = ok; history.back(); });
+let hold = 0, held = false, hx = 0, hy = 0;
+const drop = () => { clearTimeout(hold); hold = 0; };
+document.addEventListener('pointerdown', (e) => {
+  held = false; drop(); if (!e.isPrimary || e.button || V.n !== 'home' || picking || sheetOpen) return;
+  const b = e.target.closest('.doc[data-a=doc]'), id = b && b.dataset.id; if (!id || !find(id)?.d.versions[0]) return;
+  hx = e.clientX; hy = e.clientY; hold = setTimeout(() => { hold = 0; held = true; if (navigator.vibrate) navigator.vibrate(15); startPick(id); }, 450);
+});
+document.addEventListener('pointermove', (e) => { if (hold && Math.hypot(e.clientX - hx, e.clientY - hy) > 10) drop(); });
+['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, drop));
+document.addEventListener('scroll', drop, { passive: true });
+document.addEventListener('contextmenu', (e) => { if (e.target.closest('.doc')) e.preventDefault(); });
+document.addEventListener('click', (e) => { if (held) { held = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 document.addEventListener('click', async (e) => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; hush(); try { await act[b.dataset.a](b); } catch (x) { console.error(x); fail(x); } });
 document.addEventListener('change', async (e) => {
   const i = e.target;
@@ -232,5 +255,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S 
     if (!S) { S = firstState(); await DB.commit(S); }
     history.replaceState({ v: V }, ''); render(true); if (!stored) toast('이 화면에서는 저장이 안 돼요. 연습만 해 보세요.');
   } catch (e) { console.error(e); app.innerHTML = '<p class="boot">서류함을 열지 못했어요. 앱을 닫았다가 다시 열어 주세요.</p>'; }
-  if ('serviceWorker' in navigator && !framed() && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !framed() && location.protocol === 'https:') {
+    const old = navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (old && V.n === 'home' && !picking && !sheetOpen) location.reload(); });
+    navigator.serviceWorker.register('sw.js').then((g) => document.addEventListener('visibilitychange', () => { if (!document.hidden) g.update().catch(() => {}); })).catch(() => {});
+  }
 })();

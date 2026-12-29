@@ -78,3 +78,7 @@ input[type=date],input[type=text]{height:48px;width:100%;padding:0 12px;border:1
 .li img.old{width:40px;height:50px;object-fit:cover;object-position:top;border-radius:4px;border:1px solid #DFE2E6}
 .inst{background:#E8F0FE;color:#0B4BB3}
 .step span{padding:10px 0;gap:12px;align-items:flex-start!important}.step b{flex:none;width:26px;height:26px;border-radius:50%;background:var(--b);color:#fff;font-size:15px;line-height:26px;text-align:center}
+.th.b-over{border:3px solid #D92D20}.th.b-soon{border:3px solid #F08A24}.th.b-ask{border:3px solid #8AB4F8}
+.doc,.doc img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}.doc{touch-action:manipulation}
+.tx.all{color:var(--b);font-weight:700}.bar .tx+.tx{padding-left:4px}.faces em{font-style:normal;color:var(--b);font-weight:700}
+.pick.inn{width:100%;margin:0;flex:none}
