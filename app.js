@@ -29,7 +29,7 @@ const tabs = (on) => { const t = (k, l, i) => `<button data-a="tab" data-v="${k}
 const sub = (t, extra = '') => `<div class="bar sub"><button class="ib" data-a="back" aria-label="뒤로">${ico('back')}</button><h1>${esc(t)}</h1>${extra}</div>`;
 const thumb = (d, pickMode) => {
   const st = status(d), v = d.versions[0], at = sel.indexOf(d.id);
-  return `<span class="th ${st.t ? 'b-' + st.k : ''}">${v ? pic(v.thumb, v.wide ? 'wide' : '') : `<span class="none">${pickMode ? '없음' : ico('plus', 24) + '추가하기'}</span>`}${st.t ? `<span class="tag ${st.k}">${st.t}</span>` : ''}${pickMode && v ? `<span class="no">${at >= 0 ? at + 1 : ''}</span>` : ''}</span>`;
+  return `<span class="th ${st.t ? 'b-' + st.k : ''}">${v ? pic(v.thumb, v.wide ? 'wide' : '') : `<span class="none">${pickMode ? '없음' : ico('plus', 24) + '추가하기'}</span>`}${st.t ? `<span class="tag ${st.k}">${st.t}</span>` : ''}${pickMode && V.n === 'send' && rule(site(), d.name) === 'no' ? '<span class="ban">안 보내는 서류</span>' : ''}${pickMode && v ? `<span class="no">${at >= 0 ? at + 1 : ''}</span>` : ''}</span>`;
 };
 const dues = () => S.people.flatMap((p) => p.slots.map((d) => ({ p, d, st: status(d) }))).filter((x) => ['soon', 'over', 'ask'].includes(x.st.k)).sort((a, b) => (a.st.due || '9') < (b.st.due || '9') ? -1 : 1);
 const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
@@ -42,7 +42,26 @@ const canInstall = () => !framed() && !installed();
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; });
 addEventListener('appinstalled', () => { installEv = null; if (S && !sheetOpen) render(); toast('설치했어요. 홈 화면에서 열어 주세요.'); });
 
-const has = (p) => p.slots.filter((d) => d.versions[0]).map((d) => d.id);
+// 현장 규칙: rule[서류 이름] = 'yes'(필요) | 'no'(안 보냄)
+const rule = (s, name) => (s && s.rule && s.rule[name]) || '';
+const siteLogs = (s) => S.log.filter((l) => l.sid ? l.sid === s.id : l.site === s.name);
+const names = (l) => [...new Set(l)].join(', ');
+// 이 현장에 누구의 어떤 서류를 보냈는지 (가장 최근 것 기준)
+function sentTo(s) {
+  const m = new Map();
+  for (const l of siteLogs(s)) for (const d of l.docs) {
+    const p = d.pid ? S.people.find((x) => x.id === d.pid) : S.people.find((x) => x.name === d.p), k = p ? p.id : d.p;
+    if (!m.has(k)) m.set(k, { p, name: p ? p.name : d.p, at: l.at, docs: new Map() });
+    const o = m.get(k), slot = p && (d.did ? p.slots.find((x) => x.id === d.did) : p.slots.find((x) => x.name === d.n)), dk = slot ? slot.id : d.n;
+    if (!o.docs.has(dk)) o.docs.set(dk, { name: slot ? slot.name : d.n, at: l.at, slot, changed: !!(slot && d.vid && slot.versions[0] && slot.versions[0].id !== d.vid) });
+  }
+  return [...m.values()];
+}
+const noPicked = () => { const s = site(); return s ? sel.map(find).filter((f) => f && rule(s, f.d.name) === 'no') : []; };
+const missing = () => { const s = site(); if (!s || !s.rule) return []; const ps = S.people.filter((p) => picked(p)); return ps.flatMap((p) => Object.keys(s.rule).filter((n) => s.rule[n] === 'yes' && !siteHas(s, p, n) && !p.slots.some((d) => d.name === n && sel.includes(d.id)) && p.slots.some((d) => d.name === n)).map((n) => p.name + ' ' + n)); };
+const siteHas = (s, p, n) => sentTo(s).some((o) => o.p === p && [...o.docs.values()].some((d) => d.name === n && !d.changed));
+const usable = (id) => { const f = find(id); return f && f.d.versions[0] && !(V.n === 'send' && rule(site(), f.d.name) === 'no'); };
+const has = (p) => p.slots.map((d) => d.id).filter(usable);
 const picked = (p) => p.slots.filter((d) => sel.includes(d.id)).length;
 const allOn = (p) => has(p).length > 0 && has(p).every((id) => sel.includes(id));
 const allBtn = (p) => `<button class="tx all" data-a="all" ${has(p).length ? '' : 'disabled'}>${allOn(p) ? '전체 해제' : '전체 선택'}</button>`;
@@ -80,12 +99,25 @@ const views = {
   sites() {
     return `<div class="bar"><h1>현장</h1><button class="ib" data-a="addSite" aria-label="현장 추가">${ico('plus')}</button></div>${S.sites.length ? `<div class="rows">${S.sites.map((s) => {
       const ds = s.docs.map(find).filter((f) => f && f.d.versions[0]), over = ds.filter((f) => status(f.d).k === 'over');
-      return `<div class="site"><div><div><b>${esc(s.name)}</b><p>${s.last ? `서류 ${ds.length}개 · ${when(s.last)} 보냄` : '아직 보낸 적 없어요'}</p></div><span style="display:flex;flex:none"><button class="re" data-a="again" data-id="${s.id}">${s.last ? '다시 보내기' : '보내기'}</button><button class="ib" data-a="siteMenu" data-id="${s.id}" aria-label="${esc(s.name)} 더보기" style="margin-right:-12px">${ico('more')}</button></span></div>
-      ${ds.length ? `<div class="mini">${ds.slice(0, 5).map((f) => pic(f.d.versions[0].thumb)).join('')}${ds.length > 5 ? `<span>+${ds.length - 5}</span>` : ''}</div>` : ''}${over.length ? `<p class="bad">${esc(over.map((f) => f.d.name).join(', '))} 만료됐어요. 바꾸고 보내세요.</p>` : ''}</div>`;
+      const ppl = sentTo(s), no = Object.keys(s.rule || {}).filter((n) => s.rule[n] === 'no');
+      return `<div class="site"><div><button data-a="site" data-id="${s.id}" style="flex:1"><b>${esc(s.name)}</b><p>${s.last ? `${when(s.last)} 보냄` : '아직 보낸 적 없어요'} · 자세히 보기</p></button><span style="display:flex;flex:none"><button class="re" data-a="again" data-id="${s.id}">${s.last ? '다시 보내기' : '보내기'}</button><button class="ib" data-a="siteMenu" data-id="${s.id}" aria-label="${esc(s.name)} 더보기" style="margin-right:-12px">${ico('more')}</button></span></div>
+      ${ds.length ? `<div class="mini">${ds.slice(0, 5).map((f) => pic(f.d.versions[0].thumb)).join('')}${ds.length > 5 ? `<span>+${ds.length - 5}</span>` : ''}</div>` : ''}${ppl.length ? `<p style="margin-top:10px">보낸 사람: <b class="in">${esc(names(ppl.map((o) => o.name)))}</b></p>` : ''}${no.length ? `<p>안 보내는 서류: <b class="in">${esc(no.join(', '))}</b></p>` : ''}${over.length ? `<p class="bad">${esc(over.map((f) => f.d.name).join(', '))} 만료됐어요. 바꾸고 보내세요.</p>` : ''}</div>`;
     }).join('')}</div>` : '<div class="empty"><b>아직 현장이 없어요</b>현장을 만들어 두면 다음에는 같은 서류를 바로 다시 보낼 수 있어요.</div>'}${tabs('sites')}`;
   },
+  site() {
+    const s = site(V.id); if (!s) return views.sites();
+    const ppl = sentTo(s), from = ppl.some((o) => o.p) ? ppl.filter((o) => o.p).map((o) => o.p) : S.people, all = [...new Set([...from.flatMap((p) => p.slots.map((d) => d.name)), ...Object.keys(s.rule || {})])], logs = siteLogs(s);
+    return `${sub(s.name, `<button class="ib" data-a="siteMenu" data-id="${s.id}" aria-label="더보기">${ico('more')}</button>`)}
+    <button class="pick memo" data-a="memo"><b>${s.memo ? esc(s.memo) : '메모 적기 (예: 보험증권은 달라고 할 때만)'}</b></button>
+    <div class="rows"><h2 class="h">누구 서류를 보냈나</h2>${ppl.length ? ppl.map((o) => { const ds = [...o.docs.values()], sent = new Set(ds.map((d) => d.name)), not = o.p ? o.p.slots.filter((d) => d.versions[0] && !sent.has(d.name)).map((d) => d.name) : [], ch = ds.filter((d) => d.changed).map((d) => d.name);
+      return `<div class="who"><div><b>${esc(o.name)}</b><span>마지막 ${when(o.at)}</span></div><p><em class="chip y">보냄 ${ds.length}</em>${esc(names(ds.map((d) => d.name)))}</p>${not.length ? `<p><em class="chip g">안 보냄 ${not.length}</em>${esc(names(not))}</p>` : ''}${ch.length ? `<p class="bad">보낸 뒤에 새로 바뀐 서류: ${esc(names(ch))}</p>` : ''}</div>`; }).join('') : '<p class="soft">아직 보낸 서류가 없어요. 보내면 사람별로 여기에 남아요.</p>'}
+    <h2 class="h">이 현장이 원하는 서류</h2><p class="soft">'안 보냄'으로 해 두면 고를 때 빠지고, 실수로 넣으면 알려줘요.</p>
+    ${all.map((n) => { const k = rule(s, n), b = (v, t) => `<button data-a="rule" data-n="${esc(n)}" data-v="${v}" class="${k === v ? 'on ' + v : ''}" aria-pressed="${k === v}">${t}</button>`; return `<div class="rl"><span>${esc(n)}</span><div>${b('yes', '필요')}${b('no', '안 보냄')}</div></div>`; }).join('')}
+    ${logs.length ? `<h2 class="h">보낸 날짜</h2>${logs.map(logRow).join('')}` : ''}</div>
+    <div class="foot"><div><button class="cta" data-a="again" data-id="${s.id}">이 현장에 보내기</button></div></div>`;
+  },
   log() {
-    return `<div class="bar"><h1>보낸 기록</h1></div>${S.log.length ? `<div class="rows">${S.log.map((l) => `<button class="row" data-a="logItem" data-id="${l.id}"><span style="color:inherit;flex:1"><strong style="display:block">${esc(l.site)}</strong><small style="color:var(--sub);font-size:15px">${when(l.at)} · ${l.docs.length}개 · ${l.pdf ? 'PDF' : '사진'}</small></span>${ico('next', 20)}</button>`).join('')}</div>` : '<div class="empty"><b>보낸 기록이 없어요</b>서류를 보내면 언제, 어디에, 뭘 보냈는지 여기에 남아요.</div>'}${tabs('log')}`;
+    return `<div class="bar"><h1>보낸 기록</h1></div>${S.log.length ? `<div class="rows">${S.log.map((l) => logRow(l, true)).join('')}</div>` : '<div class="empty"><b>보낸 기록이 없어요</b>서류를 보내면 언제, 어디에, 뭘 보냈는지 여기에 남아요.</div>'}${tabs('log')}`;
   },
   me() {
     return `<div class="bar"><h1>설정</h1></div><div class="rows">${stored ? '' : '<p class="warn">이 화면에서는 저장이 안 돼요. 닫으면 서류가 사라져요.</p>'}
@@ -95,6 +127,7 @@ const views = {
     <p style="padding-top:18px;color:var(--sub)">서류는 인터넷에 올라가지 않고 이 폰에만 저장돼요. 폰을 잃어버리거나 브라우저 기록을 지우면 같이 없어지니, 서류를 바꾼 뒤에는 백업해 두세요.</p><p style="padding-top:10px;color:var(--sub)">백업 파일에는 면허증 같은 개인정보가 그대로 들어 있어요. 남에게 보내지 마세요.</p></div>${tabs('me')}`;
   }
 };
+function logRow(l, full) { const who = esc(names(l.docs.map((d) => d.p))), t = when(l.at); return `<button class="row" data-a="logItem" data-id="${l.id}"><span style="color:inherit;flex:1"><strong style="display:block">${full === true ? esc(l.site) : t}</strong><small style="color:var(--sub);font-size:15px">${full === true ? t + ' · ' : ''}${who} · ${l.docs.length}개</small></span>${ico('next', 20)}</button>`; }
 function calendar(p, d, due) { const a = parse(due); a.setDate(a.getDate() - 14); const b = new Date(a); b.setDate(b.getDate() + 1); const f = (x) => ymd(x).replaceAll('-', ''); return 'https://calendar.google.com/calendar/render?action=TEMPLATE&dates=' + f(a) + '/' + f(b) + '&text=' + encodeURIComponent(`${p.name} ${d.name} 바꾸기 (${pretty(due)}까지)`); }
 
 let viewUrls = [], viewJob = 0;
@@ -134,12 +167,12 @@ function editSheet() {
   const p = person();
   openSheet(p.name + ' 서류 칸', `${p.slots.map((d, i) => `<div class="li"><button data-a="renameSlot" data-id="${d.id}">${esc(d.name)}</button><button class="ib" data-a="up" data-id="${d.id}" aria-label="${esc(d.name)} 위로" ${i ? '' : 'disabled'}>${ico('up', 22)}</button><button class="ib" data-a="delSlot" data-id="${d.id}" aria-label="${esc(d.name)} 지우기">${ico('x', 22)}</button></div>`).join('')}<p>이름을 누르면 바꿀 수 있어요.</p><div class="two"><button class="gray" data-a="renamePerson">사람 이름</button><button class="gray" data-a="delPerson" ${S.people.length > 1 ? '' : 'disabled'}>사람 지우기</button></div>`);
 }
-let asPdf = true;
+let asPdf = true, learn = null;
 const expired = () => sel.map(find).filter((f) => f && status(f.d).k === 'over');
 function howSheet() {
   const o = (on, k, i, b, s) => `<button class="opt ${on ? 'on' : ''}" data-a="fmt" data-k="${k}" aria-pressed="${on}">${ico(i, 28)}<span><b>${b}</b><small>${s}</small></span>${on ? `<i style="color:var(--b);display:flex">${ico('check', 24)}</i>` : ''}</button>`;
-  const ex = expired();
-  openSheet(`서류 ${sel.length}개를 어떻게 보낼까요?`, `${ex.length ? `<p class="warn">${esc(ex.map((f) => `${f.p.name} ${f.d.name}`).join(', '))} 기간이 끝났어요.</p>` : ''}<button class="pick inn" data-a="howSite"><span>받을 현장</span><b>${esc(site()?.name || '안 정함')}</b>${ico('down', 22)}</button>${o(asPdf, 'pdf', 'pdf', 'PDF 하나로 묶기', esc(safe((site()?.name || '현장') + ' 서류')) + '.pdf')}${o(!asPdf, 'pic', 'pic', '사진으로 보내기', '쪽마다 사진 한 장씩')}<p id="info">파일을 준비하는 중이에요</p><button class="cta" data-a="share" id="share" style="flex:none" disabled>카카오톡·문자로 보내기</button>`);
+  const ex = expired(), no = noPicked(), miss = missing();
+  openSheet(`서류 ${sel.length}개를 어떻게 보낼까요?`, `${ex.length ? `<p class="warn">${esc(ex.map((f) => `${f.p.name} ${f.d.name}`).join(', '))} 기간이 끝났어요.</p>` : ''}${no.length ? `<div class="warn no2"><span>${esc(site().name)}에는 안 보내기로 한 서류예요: ${esc(names(no.map((f) => f.d.name)))}</span><button data-a="dropNo">빼기</button></div>` : ''}${miss.length ? `<p class="miss">이 현장에 필요한 서류가 빠졌어요: ${esc(names(miss))}</p>` : ''}<button class="pick inn" data-a="howSite"><span>받을 현장</span><b>${esc(site()?.name || '안 정함')}</b>${ico('down', 22)}</button>${o(asPdf, 'pdf', 'pdf', 'PDF 하나로 묶기', esc(safe((site()?.name || '현장') + ' 서류')) + '.pdf')}${o(!asPdf, 'pic', 'pic', '사진으로 보내기', '쪽마다 사진 한 장씩')}<p id="info">파일을 준비하는 중이에요</p><button class="cta" data-a="share" id="share" style="flex:none" disabled>카카오톡·문자로 보내기</button>`);
   prepare();
 }
 // 누르는 순간 바로 공유창이 뜨도록 파일을 미리 만들어 둔다.
@@ -157,7 +190,7 @@ async function prepare() {
 }
 const fail = (e) => toast(e && e.name === 'QuotaExceededError' ? '폰 저장 공간이 부족해요.' : (e && /[가-힣]/.test(e.message) ? e.message : '저장하지 못했어요. 다시 해 보세요.'));
 const openSend = async () => { await closeSheet(); sel = sel.filter((id) => find(id)?.d.versions[0]); go({ n: 'send' }); };
-function useSite(s) { siteId = s ? s.id : null; if (s && s.docs.length) sel = s.docs.filter((id) => find(id)?.d.versions[0]); }
+function useSite(s) { siteId = s ? s.id : null; if (s && s.docs.length) sel = s.docs.filter((id) => { const f = find(id); return f && f.d.versions[0] && rule(s, f.d.name) !== 'no'; }); }
 
 const act = {
   back: () => history.back(), close: () => closeSheet(),
@@ -166,10 +199,11 @@ const act = {
   askOk: async () => { const v = $('#ask').value.trim(); if (!v) return toast('이름을 적어 주세요.'); const f = askFn; await closeSheet(); await f(v); render(); },
   sureOk: async () => { const f = sureFn; await closeSheet(); await f(); render(); },
   doc: async (e) => { const id = e.dataset.id; await closeSheet(); target = id; go({ n: 'doc', id }); if (!find(id).d.versions.length) act.put(); },
-  addPerson: () => ask('누구를 추가할까요?', '', async (v) => { const p = newPerson(v); await change((s) => { s.people.push(p); }); who = p.id; }, '예: 김기사'),
+  addPerson: () => { const o = (k, i, b, t) => `<button class="opt" data-a="kind" data-k="${k}">${ico(i, 28)}<span><b>${b}</b><small>${t}</small></span></button>`; openSheet('어떤 서류함을 만들까요?', o('site', 'site', '현장 사람', '면허증, 비파괴, 보험증권 같은 칸') + o('biz', 'folder', '내 사업', '사업자등록증, 통장 사본, 완납증명서 같은 칸') + o('none', 'plus', '빈 서류함', '칸을 직접 만들기')); },
+  kind: (e) => { const k = e.dataset.k, l = { site: SLOTS, biz: BIZ, none: [] }[k]; ask('이름을 적어 주세요', '', async (v) => { const p = newPerson(v, l); await change((s) => { s.people.push(p); }); who = p.id; }, k === 'site' ? '예: 김기사' : '예: 내 사업'); },
   addSlot: () => ask('새 서류 칸 이름', '', (v) => { const id = person().id; return change((s) => { s.people.find((p) => p.id === id).slots.push({ id: uid(), name: v, cycle: 0, versions: [] }); }); }, '예: 통장 사본'),
   edit: editSheet,
-  renameSlot: (e) => { const id = e.dataset.id; ask('서류 이름 바꾸기', find(id).d.name, (v) => change((s) => { inn(s, id).name = v; })); },
+  renameSlot: (e) => { const id = e.dataset.id; ask('서류 이름 바꾸기', find(id).d.name, (v) => { const o = find(id).d.name; return change((s) => { inn(s, id).name = v; const left = s.people.some((p) => p.slots.some((d) => d.name === o)); s.sites.forEach((x) => { if (x.rule && x.rule[o] && !x.rule[v]) x.rule[v] = x.rule[o]; if (x.rule && !left && o !== v) delete x.rule[o]; }); }); }); },
   renamePerson: () => { const { id, name } = person(); ask('사람 이름 바꾸기', name, (v) => change((s) => { s.people.find((p) => p.id === id).name = v; })); },
   up: async (e) => { const id = e.dataset.id, pid = person().id; await change((s) => { const l = s.people.find((p) => p.id === pid).slots, i = l.findIndex((d) => d.id === id); if (i > 0) [l[i - 1], l[i]] = [l[i], l[i - 1]]; }); render(); editSheet(); },
   delSlot: (e) => { const id = e.dataset.id, d = find(id).d; sure(`${d.name} 칸을 지울까요?`, d.versions.length ? '안에 든 서류와 지난 서류도 모두 지워지고, 되돌릴 수 없어요.' : '비어 있는 칸이에요.', '지우기', async () => { await change((s) => { s.people.forEach((p) => { p.slots = p.slots.filter((x) => x.id !== id); }); s.sites.forEach((x) => { x.docs = x.docs.filter((k) => k !== id); }); }, {}, d.versions.flatMap(verIds)); sel = sel.filter((k) => k !== id); if (V.n === 'doc') history.back(); }); },
@@ -190,22 +224,31 @@ const act = {
   pickSite: () => { fromHow = false; openSheet('받을 현장', `${S.sites.map((s) => `<button class="li" data-a="siteOk" data-id="${s.id}"><span>${esc(s.name)}</span>${s.id === siteId ? ico('check', 22) : ''}</button>`).join('')}<button class="li" data-a="siteOk" data-id=""><span>안 정하고 보내기</span></button><button class="cta" data-a="addSite" style="flex:none">새 현장 만들기</button>`); },
   siteOk: async (e) => { const s = site(e.dataset.id); if (fromHow) { fromHow = false; siteId = s ? s.id : null; howSheet(); return; } await closeSheet(); useSite(s); render(); },
   addSite: () => { const back = fromHow && sheetOpen; fromHow = false; ask('새 현장 이름', '', async (v) => { const x = { id: uid(), name: v, docs: [], last: 0 }; await change((s) => { s.sites.unshift(x); }); siteId = x.id; if (back) { render(); howSheet(); } }, '예: 검단 아파트 현장'); },
-  again: (e) => { const s = site(e.dataset.id); if (!s.docs.length) sel = []; useSite(s); openSend(); },
+  again: (e) => { const s = site(e.dataset.id); sel = []; useSite(s); openSend(); },
   siteMenu: (e) => { const s = site(e.dataset.id); openSheet(s.name, `<button class="li" data-a="renameSite" data-id="${s.id}"><span>이름 바꾸기</span></button><button class="li" data-a="delSite" data-id="${s.id}" style="color:#B42318"><span>현장 지우기</span></button>`); },
   renameSite: (e) => { const id = e.dataset.id; ask('현장 이름 바꾸기', site(id).name, (v) => change((s) => { s.sites.find((x) => x.id === id).name = v; })); },
-  delSite: (e) => { const id = e.dataset.id; sure(`${site(id).name} 현장을 지울까요?`, '서류와 보낸 기록은 그대로 남아요.', '지우기', async () => { await change((s) => { s.sites = s.sites.filter((x) => x.id !== id); }); if (siteId === id) siteId = null; }); },
+  delSite: (e) => { const id = e.dataset.id; sure(`${site(id).name} 현장을 지울까요?`, '서류와 보낸 기록은 그대로 남아요.', '지우기', async () => { await change((s) => { s.sites = s.sites.filter((x) => x.id !== id); }); if (siteId === id) siteId = null; if (V.n === 'site') history.back(); }); },
+  dropNo: async () => { const ids = noPicked().map((f) => f.d.id); sel = sel.filter((k) => !ids.includes(k)); render(); if (sel.length) howSheet(); else await closeSheet(); },
+  site: (e) => go({ n: 'site', id: e.dataset.id }),
+  rule: async (e) => { const id = V.id, { n, v } = e.dataset; await change((s) => { const x = s.sites.find((k) => k.id === id); x.rule = x.rule || {}; if (x.rule[n] === v) delete x.rule[n]; else x.rule[n] = v; }); render(); },
+  memo: () => { openSheet('현장 메모', `<textarea id="memo" maxlength="300" rows="4" aria-label="현장 메모" placeholder="예: 담당 김과장, 보험증권은 달라고 할 때만">${esc(site(V.id).memo || '')}</textarea><button class="cta" data-a="memoOk" style="flex:none">저장</button>`); $('#memo').focus(); },
+  memoOk: async () => { const id = V.id, t = $('#memo').value.trim(); await closeSheet(); await change((s) => { s.sites.find((x) => x.id === id).memo = t; }); render(); },
+  learnNo: async () => { const { sid, list } = learn; learn = null; await closeSheet(); await change((s) => { const x = s.sites.find((k) => k.id === sid); x.rule = x.rule || {}; list.forEach((n) => { x.rule[n] = 'no'; }); }); render(); toast('이 현장에는 안 보내기로 기억했어요.'); },
   how: howSheet, fmt: (e) => { asPdf = e.dataset.k === 'pdf'; howSheet(); },
   share: async () => {
     if (!ready || busy) return; busy = true; const files = ready, share = canSend(files);
     try { if (share) await navigator.share({ files }); else files.forEach(saveFile); }
     catch (e) { busy = false; if (e.name !== 'AbortError') toast('공유창을 열지 못했어요. 다시 눌러 보세요.'); return; }
     try {
-      const docs = sel.map(find).filter(Boolean).map((f) => ({ p: f.p.name, n: f.d.name })), ids = [...sel], sid = siteId, name = site()?.name || '현장 안 정함', pdf = asPdf;
-      if (share) await change((s) => { const now = Date.now(); s.log.unshift({ id: uid(), at: now, site: name, docs, pdf }); const x = s.sites.find((k) => k.id === sid); if (x) { x.docs = ids; x.last = now; } });
+      const docs = sel.map(find).filter(Boolean).map((f) => ({ p: f.p.name, n: f.d.name, pid: f.p.id, did: f.d.id, vid: f.d.versions[0]?.id })), ids = [...sel], sid = siteId, name = site()?.name || '현장 안 정함', pdf = asPdf;
+      const st = site(), firstTime = share && st && !siteLogs(st).length, sentNames = docs.map((d) => d.n);
+      learn = firstTime ? { sid, list: [...new Set(S.people.filter(picked).flatMap((p) => p.slots.filter((d) => d.versions[0] && !sentNames.includes(d.name) && !rule(st, d.name)).map((d) => d.name)))] } : null;
+      if (share) await change((s) => { const now = Date.now(); s.log.unshift({ id: uid(), at: now, sid: sid || '', site: name, docs, pdf }); const x = s.sites.find((k) => k.id === sid); if (x) { x.docs = [...new Set([...x.docs, ...ids])]; x.last = now; } });
       await closeSheet(); if (share) { if (picking) await endPick(); sel = []; siteId = null; } render(); toast(share ? '보낸 기록에 남겼어요.' : '파일로 저장했어요.');
+      if (learn && learn.list.length) openSheet('안 보낸 서류를 기억할까요?', `<p>${esc(name)}에 이번에 안 보낸 서류예요. 다음에도 안 보내기로 해 두면 실수로 넣을 때 알려줘요.</p>${learn.list.map((n) => `<div class="li"><span>${esc(n)}</span></div>`).join('')}<div class="two"><button class="gray" data-a="close">그냥 두기</button><button class="cta" data-a="learnNo">안 보내기로 기억</button></div>`);
     } finally { busy = false; }
   },
-  logItem: (e) => { const l = S.log.find((x) => x.id === e.dataset.id); openSheet(l.site, `<p>${when(l.at)}에 ${l.pdf ? 'PDF로' : '사진으로'} 보냈어요.</p>${l.docs.map((d) => `<div class="li"><span>${esc(d.p)} · ${esc(d.n)}</span></div>`).join('')}`); },
+  logItem: (e) => { const l = S.log.find((x) => x.id === e.dataset.id); openSheet(l.site, `<p>${when(l.at)}에 ${l.pdf ? 'PDF로' : '사진으로'} 보냈어요.</p>${[...new Set(l.docs.map((d) => d.p))].map((p) => `<div class="li"><span style="display:block;padding:10px 0"><b style="display:block">${esc(p)}</b>${esc(l.docs.filter((d) => d.p === p).map((d) => d.n).join(', '))}</span></div>`).join('')}`); },
   backup: async () => { if (framed()) return toast('미리보기에서는 백업할 수 없어요. 폰에 설치하면 돼요.'); toast('백업 파일을 만드는 중이에요.'); const f = await makeBackup(S); saveFile(f); await change((s) => { s.lastBackup = Date.now(); }); render(); toast(`백업 파일을 내려받았어요 (${mb(f.size)}).`); },
   install: async () => {
     if (installEv) { const e = installEv; installEv = null; await e.prompt(); return; }

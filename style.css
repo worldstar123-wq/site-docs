@@ -82,3 +82,13 @@ input[type=date],input[type=text]{height:48px;width:100%;padding:0 12px;border:1
 .doc,.doc img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}.doc{touch-action:manipulation}
 .tx.all{color:var(--b);font-weight:700}.bar .tx+.tx{padding-left:4px}.faces em{font-style:normal;color:var(--b);font-weight:700}
 .pick.inn{width:100%;margin:0;flex:none}
+.site b.in{font-size:15px;line-height:inherit;font-weight:600;color:var(--ink)}
+.h{font-size:18px;margin:24px 0 6px}.soft{color:var(--sub);font-size:15px;margin-bottom:6px}
+.pick.memo{height:auto;min-height:54px;padding:12px 16px}.pick.memo b{white-space:pre-line;font-weight:500;font-size:16px}
+.who{padding:14px 0;border-bottom:1px solid var(--line)}.who div{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.who div b{font-size:18px}.who div span{color:var(--sub);font-size:15px}.who p{margin-top:8px;font-size:16px}.who em{font-style:normal;margin-right:8px;display:inline-block}
+.y{background:#E8F0FE;color:#0B4BB3}.g{background:var(--soft);color:#454C55}
+.rl{min-height:58px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);font-size:17px}.rl div{flex:none;display:flex;gap:6px}.rl button{height:44px;padding:0 12px;border-radius:10px;background:var(--soft);color:var(--sub);font-size:15px;font-weight:700}.rl .yes{background:var(--b);color:#fff}.rl .no{position:static;width:auto;border:0;border-radius:10px;line-height:normal;background:#3A4048;color:#fff}
+.ban{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);background:rgba(42,47,54,.88);color:#fff;font-size:13px;line-height:26px;font-weight:700;text-align:center}.no{z-index:1}
+.no2{display:flex;align-items:center;gap:10px}.no2 span{flex:1}.no2 button{flex:none;height:44px;padding:0 16px;border-radius:10px;background:#C9281E;color:#fff}
+.miss{padding:12px 14px;border-radius:10px;background:#FFE9CF;color:#7A3E00!important;font-weight:600}
+textarea{width:100%;padding:12px;border:1px solid #B9C0C8;border-radius:10px;font:inherit;font-size:17px;color:inherit;resize:vertical}

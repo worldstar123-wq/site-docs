@@ -28,7 +28,8 @@ const DB = (() => {
 })();
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const SLOTS = [['사업자등록증', 0], ['건설기계등록증', 0], ['정기검사증', -1], ['비파괴 성적서', 6], ['보험증권', -1], ['조종사면허증', 0], ['안전교육이수증', 0], ['장비 제원표', 0], ['작업계획서', 0]];
-const newPerson = (name) => ({ id: uid(), name, slots: SLOTS.map(([n, cycle]) => ({ id: uid(), name: n, cycle, versions: [] })) });
+const BIZ = [['사업자등록증', 0], ['통장 사본', 0], ['대표자 신분증', 0], ['통신판매업 신고증', 0], ['국세 완납증명서', -1], ['지방세 완납증명서', -1], ['부가세 증명원', 0], ['계약서', 0]];
+const newPerson = (name, list = SLOTS) => ({ id: uid(), name, slots: list.map(([n, cycle]) => ({ id: uid(), name: n, cycle, versions: [] })) });
 const firstState = () => ({ v: 1, people: [newPerson('아빠')], sites: [], log: [], lastBackup: 0 });
 
 // 날짜 계산 (폰의 현지 날짜 기준)
