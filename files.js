@@ -38,6 +38,11 @@ async function importFiles(list) {
   const t = draw(first, first.width, first.height, 480);
   return { files: out, thumb: await canvasBlob(t, .8), wide: first.width > first.height, pages };
 }
+// 첫 장이 바뀌었을 때 목록 그림을 다시 만든다
+async function makeThumb(blob) {
+  let c; if (blob.type === 'application/pdf') { const d = await openPdf(blob); c = await pageCanvas(d, 1, 900); d.destroy(); } else { const i = await loadImg(blob); c = draw(i, i.naturalWidth, i.naturalHeight, 900); }
+  return { thumb: await canvasBlob(draw(c, c.width, c.height, 480), .8), wide: c.width > c.height };
+}
 // 서류 보기용 그림
 async function previews(blobs) {
   const r = [];

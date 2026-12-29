@@ -92,3 +92,6 @@ input[type=date],input[type=text]{height:48px;width:100%;padding:0 12px;border:1
 .no2{display:flex;align-items:center;gap:10px}.no2 span{flex:1}.no2 button{flex:none;height:44px;padding:0 16px;border-radius:10px;background:#C9281E;color:#fff}
 .miss{padding:12px 14px;border-radius:10px;background:#FFE9CF;color:#7A3E00!important;font-weight:600}
 textarea{width:100%;padding:12px;border:1px solid #B9C0C8;border-radius:10px;font:inherit;font-size:17px;color:inherit;resize:vertical}
+.cnt{position:absolute;left:6px;top:6px;padding:0 7px;border-radius:6px;background:rgba(25,28,32,.78);color:#fff;font-size:13px;line-height:22px;font-weight:700}
+.pg{display:flex;align-items:center;gap:8px;padding:12px 20px 0;font-size:17px}.pg b{flex:1}.pg button{height:44px;padding:0 14px;border-radius:10px;background:#E8F0FE;color:#0B4BB3;font-size:16px;font-weight:700;display:flex;align-items:center;gap:4px}
+.view{padding:16px 24px;scroll-padding:0 24px}.view img{max-width:100%}

@@ -8,7 +8,7 @@ const PATHS = {
 };
 const ico = (n, s = 26) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${n === 'more' ? 3 : 1.9}" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="${PATHS[n]}"/></svg>`;
 
-let S, V = { n: 'home' }, who = null, sel = [], siteId = null, sheetOpen = false, onClosed = null, target = null, ready = null, job = 0, stored = true, busy = false, picking = false, onPicked = null, fromHow = false;
+let S, V = { n: 'home' }, who = null, sel = [], siteId = null, sheetOpen = false, onClosed = null, target = null, ready = null, job = 0, stored = true, busy = false, picking = false, onPicked = null, fromHow = false, adding = false;
 const app = $('#app'), sheetEl = $('#sheet');
 const person = () => S.people.find((p) => p.id === who) || S.people[0];
 const find = (id) => { for (const p of S.people) { const d = p.slots.find((x) => x.id === id); if (d) return { p, d }; } return null; };
@@ -27,9 +27,10 @@ async function hydrate(root) { for (const i of root.querySelectorAll('img[data-f
 // ── 화면 ──
 const tabs = (on) => { const t = (k, l, i) => `<button data-a="tab" data-v="${k}" class="${on === k ? 'on' : ''}" ${on === k ? 'aria-current="page"' : ''}>${ico(i, 25)}${l}</button>`; return `<nav class="tabs"><div>${t('home', '서류함', 'folder')}${t('sites', '현장', 'site')}<button class="go" data-a="send" aria-label="서류 보내기">${ico('send', 27)}</button>${t('log', '보낸 기록', 'clock')}${t('me', '설정', 'me')}</div></nav>`; };
 const sub = (t, extra = '') => `<div class="bar sub"><button class="ib" data-a="back" aria-label="뒤로">${ico('back')}</button><h1>${esc(t)}</h1>${extra}</div>`;
+const pagesOf = (v) => v.pages || v.files.length;
 const thumb = (d, pickMode) => {
   const st = status(d), v = d.versions[0], at = sel.indexOf(d.id);
-  return `<span class="th ${st.t ? 'b-' + st.k : ''}">${v ? pic(v.thumb, v.wide ? 'wide' : '') : `<span class="none">${pickMode ? '없음' : ico('plus', 24) + '추가하기'}</span>`}${st.t ? `<span class="tag ${st.k}">${st.t}</span>` : ''}${pickMode && V.n === 'send' && rule(site(), d.name) === 'no' ? '<span class="ban">안 보내는 서류</span>' : ''}${pickMode && v ? `<span class="no">${at >= 0 ? at + 1 : ''}</span>` : ''}</span>`;
+  return `<span class="th ${st.t ? 'b-' + st.k : ''}">${v ? pic(v.thumb, v.wide ? 'wide' : '') : `<span class="none">${pickMode ? '없음' : ico('plus', 24) + '추가하기'}</span>`}${v && pagesOf(v) > 1 ? `<span class="cnt">${pagesOf(v)}장</span>` : ''}${st.t ? `<span class="tag ${st.k}">${st.t}</span>` : ''}${pickMode && V.n === 'send' && rule(site(), d.name) === 'no' ? '<span class="ban">안 보내는 서류</span>' : ''}${pickMode && v ? `<span class="no">${at >= 0 ? at + 1 : ''}</span>` : ''}</span>`;
 };
 const dues = () => S.people.flatMap((p) => p.slots.map((d) => ({ p, d, st: status(d) }))).filter((x) => ['soon', 'over', 'ask'].includes(x.st.k)).sort((a, b) => (a.st.due || '9') < (b.st.due || '9') ? -1 : 1);
 const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
@@ -81,6 +82,7 @@ const views = {
     const { p, d } = f, v = d.versions[0], st = status(d), cyc = [[0, '안 바뀜'], [3, '3개월'], [6, '6개월'], [-1, '날짜 지정']];
     return `${sub(d.name, `<button class="ib" data-a="docMenu" aria-label="더보기">${ico('more')}</button>`)}
     <div class="view" id="view">${v ? '<span class="none">여는 중이에요</span>' : '<span class="none">아직 넣은 서류가 없어요</span>'}</div>
+    ${v ? `<div class="pg"><b>모두 ${pagesOf(v)}장</b><button data-a="addPage">${ico('plus', 20)}장 추가</button>${v.files.length > 1 ? '<button data-a="pages">순서·지우기</button>' : ''}</div>` : ''}
     <div class="rows"><div class="row"><span>누구 서류</span><strong>${esc(p.name)}</strong></div>
     <div class="row" style="border:0;min-height:48px"><span>바뀌는 주기</span></div><div class="cyc">${cyc.map(([n, t]) => `<button data-a="cycle" data-n="${n}" class="${d.cycle === n ? 'on' : ''}" aria-pressed="${d.cycle === n}">${t}</button>`).join('')}</div>
     ${v && d.cycle > 0 ? `<label class="row"><span>검사한 날</span><input type="date" id="d-date" value="${esc(v.date || '')}"></label>` : ''}${v && d.cycle < 0 ? `<label class="row"><span>끝나는 날</span><input type="date" id="d-until" value="${esc(v.until || '')}"></label>` : ''}
@@ -167,6 +169,18 @@ function editSheet() {
   const p = person();
   openSheet(p.name + ' 서류 칸', `${p.slots.map((d, i) => `<div class="li"><button data-a="renameSlot" data-id="${d.id}">${esc(d.name)}</button><button class="ib" data-a="up" data-id="${d.id}" aria-label="${esc(d.name)} 위로" ${i ? '' : 'disabled'}>${ico('up', 22)}</button><button class="ib" data-a="delSlot" data-id="${d.id}" aria-label="${esc(d.name)} 지우기">${ico('x', 22)}</button></div>`).join('')}<p>이름을 누르면 바꿀 수 있어요.</p><div class="two"><button class="gray" data-a="renamePerson">사람 이름</button><button class="gray" data-a="delPerson" ${S.people.length > 1 ? '' : 'disabled'}>사람 지우기</button></div>`);
 }
+function pageSheet() {
+  const v = find(V.id).d.versions[0];
+  openSheet('순서·지우기', v.files.map((id, i) => `<div class="li"><span style="gap:12px"><span class="pt" data-p="${esc(id)}"></span>${i + 1}번째</span><button class="ib" data-a="pageUp" data-i="${i}" aria-label="${i + 1}번째 앞으로" ${i ? '' : 'disabled'}>${ico('up', 22)}</button><button class="ib" data-a="pageDel" data-i="${i}" aria-label="${i + 1}번째 지우기" ${v.files.length > 1 ? '' : 'disabled'}>${ico('x', 22)}</button></div>`).join(''));
+  sheetEl.querySelectorAll('.pt').forEach(async (el) => { const b = await DB.get('files', el.dataset.p); el.innerHTML = b && b.type === 'application/pdf' ? ico('pdf', 28) : pic(el.dataset.p, 'old'); hydrate(el); });
+}
+async function editPages(fn, i) {
+  const id = V.id, v = find(id).d.versions[0], l = [...v.files]; fn(l, i);
+  const gone = v.files.filter((k) => !l.includes(k)), put = {}; let t = v.thumb, wide = v.wide;
+  if (l[0] !== v.files[0]) { const m = await makeThumb(await DB.get('files', l[0])); t = uid(); put[t] = m.thumb; wide = m.wide; gone.push(v.thumb); }
+  let n = 0; for (const k of l) { const b = await DB.get('files', k); if (b.type === 'application/pdf') { const d = await openPdf(b); n += d.numPages; d.destroy(); } else n++; }
+  await change((s) => { Object.assign(inn(s, id).versions[0], { files: l, thumb: t, wide, pages: n }); }, put, gone); render(); if (sheetOpen) pageSheet();
+}
 let asPdf = true, learn = null;
 const expired = () => sel.map(find).filter((f) => f && status(f.d).k === 'over');
 function howSheet() {
@@ -211,7 +225,12 @@ const act = {
   dues: () => openSheet('확인할 서류', dues().map(({ p, d, st }) => `<button class="li" data-a="doc" data-id="${d.id}"><span>${esc(p.name)} · ${esc(d.name)}</span><em class="chip ${st.k}" style="font-style:normal">${st.t}</em></button>`).join('')),
   docMenu: () => { const d = find(V.id).d; openSheet(d.name, `<button class="li" data-a="renameSlot" data-id="${d.id}"><span>이름 바꾸기</span></button>${d.versions.length ? '<button class="li" data-a="delVer" data-i="0"><span>지금 서류 지우기</span></button>' : ''}<button class="li" data-a="delSlot" data-id="${d.id}" style="color:#B42318"><span>칸 지우기</span></button>`); },
   cycle: async (e) => { const id = V.id, n = +e.dataset.n; await change((s) => { inn(s, id).cycle = n; }); render(); },
-  put: () => { target = V.id; openSheet(find(V.id).d.versions.length ? '새 서류로 바꾸기' : '서류 넣기', `<button class="opt" data-a="file" data-k="cam">${ico('cam', 28)}<span><b>사진 찍기</b></span></button><button class="opt" data-a="file" data-k="pic">${ico('pic', 28)}<span><b>갤러리에서 고르기</b><small>앞뒤처럼 여러 장을 골라도 돼요</small></span></button><button class="opt" data-a="file" data-k="pdf">${ico('pdf', 28)}<span><b>PDF 파일 넣기</b></span></button>`); },
+  addPage: () => { act.put(); adding = true; $('.card h2').textContent = '몇 장 더 넣기'; },
+  pages: () => pageSheet(),
+  pageUp: (e) => editPages((l, i) => { [l[i - 1], l[i]] = [l[i], l[i - 1]]; }, +e.dataset.i),
+  pageDel: (e) => { const i = +e.dataset.i; sure(`${i + 1}번째를 지울까요?`, '이 장만 지워지고, 되돌릴 수 없어요.', '지우기', () => editPages((l) => { l.splice(i, 1); }, i)); },
+  more: () => { adding = true; $('#f-cam').click(); closeSheet(); },
+  put: () => { target = V.id; adding = false; openSheet(find(V.id).d.versions.length ? '새 서류로 바꾸기' : '서류 넣기', `<button class="opt" data-a="file" data-k="cam">${ico('cam', 28)}<span><b>사진 찍기</b><small>여러 장이면 이어서 찍을 수 있어요</small></span></button><button class="opt" data-a="file" data-k="pic">${ico('pic', 28)}<span><b>갤러리에서 고르기</b><small>여러 장을 한꺼번에 골라도 돼요</small></span></button><button class="opt" data-a="file" data-k="pdf">${ico('pdf', 28)}<span><b>PDF 파일 넣기</b></span></button>`); },
   file: (e) => { $('#f-' + e.dataset.k).click(); closeSheet(); },
   old: () => { const d = find(V.id).d; openSheet('지난 서류', d.versions.slice(1).map((v, i) => `<div class="li"><span style="gap:12px">${pic(v.thumb, 'old')}${v.date ? pretty(v.date) + ' 검사' : when(v.at) + ' 넣음'}</span><button class="re" data-a="revive" data-i="${i + 1}">다시 쓰기</button><button class="ib" data-a="delVer" data-i="${i + 1}" aria-label="지우기">${ico('x', 22)}</button></div>`).join('')); },
   revive: async (e) => { const i = +e.dataset.i, id = V.id; await closeSheet(); await change((s) => { const l = inn(s, id).versions; l.unshift(...l.splice(i, 1)); }); render(); toast('지난 서류로 되돌렸어요.'); },
@@ -283,11 +302,13 @@ document.addEventListener('change', async (e) => {
     if (i.type !== 'file' || !i.files.length) return;
     const list = [...i.files]; i.value = '';
     if (i.id === 'f-back') { const b = await readBackup(list[0]); sure('백업을 불러올까요?', `지금 이 폰에 있는 서류는 모두 지워지고 백업에 있는 서류(${b.state.people.map((p) => p.name).join(', ')})로 바뀌어요.`, '불러오기', async () => { await DB.replaceAll(b.state, b.files); S = b.state; urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); sel = []; siteId = who = null; toast('백업을 불러왔어요.'); }); return; }
-    const id = target; toast('서류를 넣는 중이에요.');
-    const r = await importFiles(list), put = {}, files = r.files.map((b) => { const k = uid(); put[k] = b; return k; }), t = uid(); put[t] = r.thumb;
-    await change((s) => { inn(s, id).versions.unshift({ id: uid(), at: Date.now(), files, thumb: t, wide: r.wide }); }, put);
+    const id = target, add = adding && !!find(id).d.versions[0], cam = i.id === 'f-cam'; adding = false; toast('서류를 넣는 중이에요.');
+    const r = await importFiles(list), put = {}, files = r.files.map((b) => { const k = uid(); put[k] = b; return k; }), t = uid(); if (!add) put[t] = r.thumb;
+    if (add) await change((s) => { const v = inn(s, id).versions[0]; v.pages = pagesOf(v) + r.pages; v.files.push(...files); }, put); else
+    await change((s) => { inn(s, id).versions.unshift({ id: uid(), at: Date.now(), files, thumb: t, wide: r.wide, pages: r.pages }); }, put);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    render(true); toast(find(id).d.cycle ? '서류를 넣었어요. 날짜도 넣어 주세요.' : '서류를 넣었어요.');
+    render(!add); if (cam) { openSheet(`모두 ${pagesOf(find(id).d.versions[0])}장 넣었어요`, `<p>${esc(find(id).d.name)}에 더 넣을 장이 있으면 이어서 찍으세요.</p><div class="two"><button class="gray" data-a="close">다 넣었어요</button><button class="cta" data-a="more">${ico('cam', 24)}한 장 더 찍기</button></div>`); return; }
+    if (add) return toast('장을 더 넣었어요.'); toast(find(id).d.cycle ? '서류를 넣었어요. 날짜도 넣어 주세요.' : '서류를 넣었어요.');
   } catch (x) { console.error(x); fail(x); }
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S && !sheetOpen && V.n !== 'doc') render(); });
